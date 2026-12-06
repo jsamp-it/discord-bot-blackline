@@ -1,0 +1,208 @@
+const db = require("./database/connection");
+require("dotenv").config();
+
+const {
+    Client,
+    GatewayIntentBits
+} = require("discord.js");
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const client = new Client({
+    intents: [GatewayIntentBits.Guilds]
+});
+
+client.commands = new Map();
+
+const commandsPath = path.join(__dirname, "commands");
+
+const commandFiles = fs.readdirSync(commandsPath)
+    .filter(file => file.endsWith(".js"));
+
+for (const file of commandFiles) {
+    const command = require(path.join(commandsPath, file));
+    client.commands.set(command.data.name, command);
+}
+
+client.once("clientReady", () => {
+    console.log("--------------------------------");
+    console.log("       BLACKLINE ONLINE");
+    console.log("--------------------------------");
+    console.log(`Logged in as ${client.user.tag}`);
+    console.log(`Loaded ${client.commands.size} commands`);
+    console.log("--------------------------------");
+});
+
+client.on("interactionCreate", async interaction => {
+    try {
+        // Handle slash commands
+        if (interaction.isChatInputCommand()) {
+            const command = client.commands.get(
+                interaction.commandName
+            );
+
+            if (!command) return;
+
+            await command.execute(interaction);
+            return;
+        }
+        
+
+        // Handle button interactions
+        if (interaction.isButton()) {
+
+            // Stock purchase buttons
+            if (
+                interaction.customId.startsWith("stock_confirm:") ||
+                interaction.customId.startsWith("stock_cancel:")
+            ) {
+                const stockCommand = client.commands.get("stock");
+
+                if (stockCommand?.handleButton) {
+                    await stockCommand.handleButton(interaction);
+                }
+
+                return;
+            }
+
+            // Moderator review buttons
+            if (
+                interaction.customId.startsWith("review_approve:") ||
+                interaction.customId.startsWith("review_reject:")
+            ) {
+                const reviewCommand = client.commands.get("review");
+
+                if (reviewCommand?.handleButton) {
+                    await reviewCommand.handleButton(interaction);
+                }
+
+                return;
+            }
+
+            // Listing manager buttons
+            if (
+                interaction.customId.startsWith("listing_")
+            ) {
+                const listingCommand = client.commands.get("listing");
+
+                if (listingCommand?.handleButton) {
+                    await listingCommand.handleButton(interaction);
+                }
+
+                return;
+            }
+        }
+
+
+        // Handle listing dropdown selections
+        if (interaction.isStringSelectMenu()) {
+            if (interaction.customId.startsWith("listing_")) {
+                const listingCommand = client.commands.get("listing");
+
+                if (listingCommand?.handleSelectMenu) {
+                    await listingCommand.handleSelectMenu(interaction);
+                }
+
+                return;
+            }
+        }
+
+        // Handle listing modal submissions
+        if (interaction.isModalSubmit()) {
+            if (interaction.customId.startsWith("listing_")) {
+                const listingCommand = client.commands.get("listing");
+
+                if (listingCommand?.handleModalSubmit) {
+                    await listingCommand.handleModalSubmit(interaction);
+                }
+
+                return;
+            }
+        }
+
+
+    } catch (error) {
+        console.error("Interaction error:", error);
+
+        const message = {
+            content: "An unexpected error occurred while processing your request.",
+            ephemeral: true
+        };
+
+        if (interaction.deferred || interaction.replied) {
+            await interaction.followUp(message).catch(console.error);
+        } else {
+            await interaction.reply(message).catch(console.error);
+        }
+    }
+});
+
+async function recoverStockPurchases() {
+    console.log("Checking unfinished stock purchases...");
+
+    const [notAttempted] = await db.execute(
+        `UPDATE stock_purchases
+         SET status = 'failed'
+         WHERE status = 'processing'
+           AND payment_started_at IS NULL`
+    );
+
+    const [uncertain] = await db.execute(
+        `UPDATE stock_purchases
+         SET status = 'needs_review'
+         WHERE status = 'processing'
+           AND payment_started_at IS NOT NULL`
+    );
+
+    console.log(
+        `${notAttempted.affectedRows} unfinished stock purchases marked as failed.`
+    );
+
+    console.log(
+        `${uncertain.affectedRows} stock purchases require manual review.`
+    );
+}
+
+
+async function recoverPurchaseTransactions() {
+    console.log("Checking unfinished purchase transactions...");
+
+    // No payment attempt was recorded: safe to return to pending review.
+    const [notAttempted] = await db.execute(
+        `UPDATE transactions
+         SET status = 'pending_review',
+             error_message = 'Bot restarted before buyer payment was attempted. Safe to review again.'
+         WHERE status = 'processing'
+           AND buyer_payment_started_at IS NULL
+           AND buyer_payment_response IS NULL
+           AND dealer_payment_started_at IS NULL
+           AND dealer_payment_response IS NULL`
+    );
+
+    // Any remaining processing transaction may involve a completed payment.
+    const [uncertain] = await db.execute(
+        `UPDATE transactions
+         SET status = 'needs_review',
+             error_message = 'Bot restarted during purchase processing. Check both UnbelievaBoat balances and transaction histories. Do not retry payments.'
+         WHERE status = 'processing'`
+    );
+
+    console.log(
+        `Returned ${notAttempted.affectedRows} transactions to pending review.`
+    );
+
+    console.log(
+        `${uncertain.affectedRows} purchase transactions require manual review.`
+    );
+}
+
+recoverStockPurchases()
+    .then(() => recoverPurchaseTransactions())
+    .then(() => client.login(process.env.DISCORD_TOKEN))
+    .catch(error => {
+        console.error("Purchase recovery failed:", error);
+        process.exit(1);
+    });
+
+

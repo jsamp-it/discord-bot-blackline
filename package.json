@@ -1,0 +1,17 @@
+{
+  "name": "blackline",
+  "version": "1.0.0",
+  "description": "CPM1 Roleplay Economy and Marketplace Discord Bot",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "deploy": "node src/handlers/deploy-commands.js"
+  },
+  "dependencies": {
+    "axios": "^1.22.0",
+    "discord.js": "^14.25.1",
+    "dotenv": "^16.4.7",
+    "mysql2": "^3.26.1"
+  }
+}
