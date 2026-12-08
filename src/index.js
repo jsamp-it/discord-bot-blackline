@@ -92,6 +92,17 @@ client.on("interactionCreate", async interaction => {
 
                 return;
             }
+
+                        // Product management buttons
+            if (interaction.customId.startsWith("product_")) {
+                const productCommand = client.commands.get("product");
+
+                if (productCommand?.handleButton) {
+                    await productCommand.handleButton(interaction);
+                }
+
+                return;
+            }
         }
 
 
@@ -103,23 +114,57 @@ client.on("interactionCreate", async interaction => {
                 if (listingCommand?.handleSelectMenu) {
                     await listingCommand.handleSelectMenu(interaction);
                 }
+                
 
                 return;
             }
+
+            if (interaction.customId.startsWith("product_")) {
+    const productCommand = client.commands.get("product");
+
+    if (productCommand?.handleSelectMenu) {
+        await productCommand.handleSelectMenu(interaction);
+    }
+
+    return;
+}
+
+            
+            // Product management buttons
+if (interaction.customId.startsWith("product_")) {
+    const productCommand = client.commands.get("product");
+
+    if (productCommand?.handleButton) {
+        await productCommand.handleButton(interaction);
+    }
+
+    return;
+}
         }
 
         // Handle listing modal submissions
         if (interaction.isModalSubmit()) {
-            if (interaction.customId.startsWith("listing_")) {
-                const listingCommand = client.commands.get("listing");
+    if (interaction.customId.startsWith("listing_")) {
+        const listingCommand = client.commands.get("listing");
 
-                if (listingCommand?.handleModalSubmit) {
-                    await listingCommand.handleModalSubmit(interaction);
-                }
-
-                return;
-            }
+        if (listingCommand?.handleModalSubmit) {
+            await listingCommand.handleModalSubmit(interaction);
         }
+
+        return;
+    }
+
+    if (interaction.customId.startsWith("product_")) {
+        const productCommand = client.commands.get("product");
+
+       if (productCommand?.handleModalSubmit) {
+    console.log("PRODUCT MODAL ROUTING:", interaction.customId);
+    await productCommand.handleModalSubmit(interaction);
+}
+
+        return;
+    }
+}
 
 
     } catch (error) {

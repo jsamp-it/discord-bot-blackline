@@ -1178,11 +1178,13 @@ module.exports = {
         await interaction.deferReply({ ephemeral: true });
 
         let connection;
+        let ticket;
 
         try {
             connection = await db.getConnection();
             await connection.beginTransaction();
 
+            // Lock the purchase ticket.
             const [tickets] = await connection.execute(
                 `SELECT *
                  FROM purchase_tickets
@@ -1191,24 +1193,25 @@ module.exports = {
                 [ticketId]
             );
 
-            if (tickets.length === 0) {
-                await connection.rollback();
-
-                return interaction.editReply(
-                    "Purchase ticket not found."
-                );
+            if (tickets.length !== 1) {
+                throw new Error("Purchase ticket not found.");
             }
 
-            const ticket = tickets[0];
+            ticket = tickets[0];
 
             if (ticket.status !== "awaiting_review") {
-                await connection.rollback();
-
-                return interaction.editReply(
+                throw new Error(
                     `This ticket cannot be rejected. Current status: ${ticket.status}`
                 );
             }
 
+            const quantity = Number(ticket.quantity);
+
+            if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+                throw new Error("Invalid purchase quantity.");
+            }
+
+            // Lock the marketplace listing.
             const [listings] = await connection.execute(
                 `SELECT *
                  FROM market_listings
@@ -1217,16 +1220,41 @@ module.exports = {
                 [ticket.listing_id]
             );
 
-            if (listings.length === 0) {
+            if (listings.length !== 1) {
                 throw new Error("Associated marketplace listing not found.");
             }
 
             const listing = listings[0];
 
-            if (listing.reserved_quantity < ticket.quantity) {
-                throw new Error("Listing reservation quantity is inconsistent.");
+            if (
+                listing.dealer_id !== ticket.dealer_id ||
+                Number(listing.product_id) !== Number(ticket.product_id) ||
+                Number(listing.reserved_quantity) < quantity
+            ) {
+                throw new Error("Listing reservation is inconsistent.");
             }
 
+            // Lock the dealer inventory.
+            const [inventoryRows] = await connection.execute(
+                `SELECT *
+                 FROM dealer_inventory
+                 WHERE dealer_id = ?
+                   AND product_id = ?
+                 FOR UPDATE`,
+                [ticket.dealer_id, ticket.product_id]
+            );
+
+            if (inventoryRows.length !== 1) {
+                throw new Error("Dealer inventory record not found.");
+            }
+
+            const inventory = inventoryRows[0];
+
+            if (Number(inventory.reserved_quantity) < quantity) {
+                throw new Error("Dealer inventory reservation is inconsistent.");
+            }
+
+            // Lock the transaction record.
             const [transactions] = await connection.execute(
                 `SELECT *
                  FROM transactions
@@ -1236,10 +1264,18 @@ module.exports = {
             );
 
             if (transactions.length === 0) {
+                // No payment transaction was started.
                 await connection.execute(
                     `INSERT INTO transactions
-                        (ticket_id, buyer_id, dealer_id,
-                         moderator_id, total_amount, status, reviewed_at)
+                        (
+                            ticket_id,
+                            buyer_id,
+                            dealer_id,
+                            moderator_id,
+                            total_amount,
+                            status,
+                            reviewed_at
+                        )
                      VALUES (?, ?, ?, ?, ?, 'rejected', NOW())`,
                     [
                         ticket.id,
@@ -1249,46 +1285,91 @@ module.exports = {
                         ticket.total_price
                     ]
                 );
-            } else if (transactions[0].status === "pending_review") {
-                await connection.execute(
+            } else {
+                const transaction = transactions[0];
+
+                // Only reject transactions with no payment activity.
+                if (
+                    transaction.status !== "pending_review" ||
+                    transaction.buyer_payment_started_at !== null ||
+                    transaction.dealer_payment_started_at !== null ||
+                    transaction.buyer_payment_response !== null ||
+                    transaction.dealer_payment_response !== null
+                ) {
+                    throw new Error(
+                        "Transaction has payment activity or cannot be safely rejected. Manual review is required."
+                    );
+                }
+
+                const [transactionUpdate] = await connection.execute(
                     `UPDATE transactions
                      SET status = 'rejected',
                          moderator_id = ?,
                          reviewed_at = NOW()
-                     WHERE ticket_id = ?`,
-                    [interaction.user.id, ticketId]
+                     WHERE id = ?
+                       AND status = 'pending_review'
+                       AND buyer_payment_started_at IS NULL
+                       AND dealer_payment_started_at IS NULL
+                       AND buyer_payment_response IS NULL
+                       AND dealer_payment_response IS NULL`,
+                    [interaction.user.id, transaction.id]
                 );
-            } else {
-                throw new Error(
-                    `Transaction already exists with status: ${transactions[0].status}`
-                );
+
+                if (transactionUpdate.affectedRows !== 1) {
+                    throw new Error("Unable to safely reject the transaction.");
+                }
             }
 
-                        const [reservationRelease] = await connection.execute(
+            // Release dealer inventory reservation.
+            const [inventoryRelease] = await connection.execute(
+                `UPDATE dealer_inventory
+                 SET reserved_quantity = reserved_quantity - ?
+                 WHERE dealer_id = ?
+                   AND product_id = ?
+                   AND reserved_quantity >= ?`,
+                [
+                    quantity,
+                    ticket.dealer_id,
+                    ticket.product_id,
+                    quantity
+                ]
+            );
+
+            if (inventoryRelease.affectedRows !== 1) {
+                throw new Error("Failed to release dealer inventory reservation.");
+            }
+
+            // Release marketplace listing reservation.
+            const [listingRelease] = await connection.execute(
                 `UPDATE market_listings
                  SET reserved_quantity = reserved_quantity - ?
                  WHERE id = ?
                    AND reserved_quantity >= ?`,
                 [
-                    ticket.quantity,
+                    quantity,
                     ticket.listing_id,
-                    ticket.quantity
+                    quantity
                 ]
             );
 
-            if (reservationRelease.affectedRows !== 1) {
-                throw new Error(
-                    "Failed to release the listing reservation."
-                );
+            if (listingRelease.affectedRows !== 1) {
+                throw new Error("Failed to release listing reservation.");
             }
 
-            await connection.execute(
+            // Mark ticket as rejected.
+            const [ticketUpdate] = await connection.execute(
                 `UPDATE purchase_tickets
                  SET status = 'rejected'
-                 WHERE id = ?`,
+                 WHERE id = ?
+                   AND status = 'awaiting_review'`,
                 [ticketId]
             );
 
+            if (ticketUpdate.affectedRows !== 1) {
+                throw new Error("Unable to update purchase ticket.");
+            }
+
+            // Record rejection in audit logs.
             await connection.execute(
                 `INSERT INTO audit_logs
                     (actor_id, action, target_type, target_id, details)
@@ -1302,17 +1383,16 @@ module.exports = {
                         buyerId: ticket.buyer_id,
                         dealerId: ticket.dealer_id,
                         productId: ticket.product_id,
-                        quantity: ticket.quantity,
-                        totalAmount: ticket.total_price
+                        quantity,
+                        totalAmount: ticket.total_price,
+                        dealerReservationReleased: quantity,
+                        listingReservationReleased: quantity,
+                        paymentApiCallsMade: false
                     })
                 ]
             );
 
             await connection.commit();
-
-            return interaction.editReply(
-                `Purchase ticket #${ticketId} was rejected. The reserved listing quantity has been released. No UnbelievaBoat payment was made.`
-            );
 
         } catch (error) {
             console.error("Purchase rejection error:", error);
@@ -1322,13 +1402,69 @@ module.exports = {
             }
 
             return interaction.editReply(
-                "Unable to reject this purchase. No payment was attempted. Please check the bot logs."
+                `Unable to reject this purchase. Database changes were rolled back.\nReason: ${error.message}`
             );
 
         } finally {
             if (connection) {
                 connection.release();
+                connection = null;
             }
         }
+
+        // Disable the moderator review buttons.
+        try {
+            if (interaction.message) {
+                await interaction.message.edit({
+                    components: []
+                });
+            }
+        } catch (error) {
+            console.error("Unable to disable rejection buttons:", error);
+        }
+
+        // Notify the buyer and dealer, then close their ticket.
+        let notificationSent = false;
+
+        try {
+            const ticketChannel = await interaction.guild.channels.fetch(
+                ticket.discord_channel_id
+            );
+
+            if (ticketChannel) {
+                await ticketChannel.send(
+                    "This BLACKLINE purchase has been rejected by the moderators. " +
+                    "The transaction will not be completed. Please review the moderator's decision " +
+                    "or contact the moderators if you have questions. This ticket will now be closed."
+                );
+
+                notificationSent = true;
+
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.buyer_id,
+                    { SendMessages: false }
+                );
+
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.dealer_id,
+                    { SendMessages: false }
+                );
+
+                await ticketChannel.setName(
+                    `closed-${ticketChannel.name}`.slice(0, 100)
+                );
+            }
+        } catch (error) {
+            console.error("Ticket rejection notification/closure error:", error);
+        }
+
+        return interaction.editReply(
+            `Purchase ticket #${ticketId} was rejected successfully.\n\n` +
+            `Dealer inventory reservation released: **${ticket.quantity} unit(s)**\n` +
+            `Marketplace listing reservation released: **${ticket.quantity} unit(s)**\n` +
+            `UnbelievaBoat payments: **None**\n` +
+            `Ticket notification sent: **${notificationSent ? "Yes" : "No"}**`
+        );
+
     }
 };
