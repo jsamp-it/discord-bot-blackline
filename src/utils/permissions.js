@@ -1,20 +1,26 @@
 
 const config = require("../config");
 
-function isModerator(member) {
-    if (!member) return false;
+function hasRole(member, roleId) {
+    if (!member || !roleId) return false;
 
-    return member.roles.cache.has(
-        config.roles.moderator
-    );
+    if (member.roles?.cache?.has(roleId)) {
+        return true;
+    }
+
+    if (Array.isArray(member.roles) && member.roles.includes(roleId)) {
+        return true;
+    }
+
+    return false;
+}
+
+function isModerator(member) {
+    return hasRole(member, config.roles.moderator);
 }
 
 function isDealer(member) {
-    if (!member) return false;
-
-    return member.roles.cache.has(
-        config.roles.dealer
-    );
+    return hasRole(member, config.roles.dealer);
 }
 
 module.exports = {
