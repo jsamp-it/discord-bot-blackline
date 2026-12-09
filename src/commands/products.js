@@ -37,6 +37,15 @@ module.exports = {
 
         // PRODUCT MANAGEMENT PANEL
         if (action === "add") {
+            console.log("[PRODUCT ADD PERMISSION DEBUG]", {
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    configuredModeratorRoleId: require("../config").roles.moderator,
+    memberRoles: interaction.member?.roles?.cache
+        ? [...interaction.member.roles.cache.keys()]
+        : interaction.member?.roles,
+    isModerator: isModerator(interaction.member)
+});
             if (!isModerator(interaction.member)) {
                 return interaction.reply({
                     content: "Only moderators can manage products.",
