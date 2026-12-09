@@ -111,12 +111,21 @@ CREATE TABLE IF NOT EXISTS transactions (
 
     status ENUM(
         'pending_review',
+        'processing',
         'approved',
-        'rejected'
+        'rejected',
+        'payment_failed',
+        'needs_review'
     ) NOT NULL DEFAULT 'pending_review',
 
     reviewed_at TIMESTAMP NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    buyer_payment_started_at DATETIME DEFAULT NULL,
+    buyer_payment_response JSON DEFAULT NULL,
+    dealer_payment_started_at DATETIME DEFAULT NULL,
+    dealer_payment_response JSON DEFAULT NULL,
+    error_message TEXT,
 
     FOREIGN KEY (ticket_id)
         REFERENCES purchase_tickets(id),
@@ -150,4 +159,39 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     INDEX idx_audit_actor (actor_id),
     INDEX idx_audit_action (action),
     INDEX idx_audit_created (created_at)
+) ENGINE=InnoDB;
+
+-- 9. STOCK PURCHASES
+CREATE TABLE IF NOT EXISTS stock_purchases (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    discord_interaction_id VARCHAR(30) NOT NULL UNIQUE,
+    dealer_id VARCHAR(20) NOT NULL,
+    product_id INT UNSIGNED NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    unit_price BIGINT UNSIGNED NOT NULL,
+    total_cost BIGINT UNSIGNED NOT NULL,
+
+    status ENUM(
+        'pending',
+        'processing',
+        'payment_confirmed',
+        'completed',
+        'failed',
+        'needs_review'
+    ) NOT NULL DEFAULT 'pending',
+
+    payment_response JSON DEFAULT NULL,
+    payment_started_at DATETIME DEFAULT NULL,
+    error_message TEXT,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (product_id)
+        REFERENCES products(id),
+
+    INDEX idx_stock_dealer (dealer_id),
+    INDEX idx_stock_status (status),
+    INDEX idx_stock_product (product_id)
 ) ENGINE=InnoDB;

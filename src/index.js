@@ -1,5 +1,14 @@
 const db = require("./database/connection");
 require("dotenv").config();
+process.on("uncaughtException", error => {
+    console.error("Uncaught exception:", error);
+    process.exit(1);
+});
+
+process.on("unhandledRejection", reason => {
+    console.error("Unhandled promise rejection:", reason);
+    process.exit(1);
+});
 
 const {
     Client,
@@ -47,6 +56,20 @@ client.on("interactionCreate", async interaction => {
             await command.execute(interaction);
             return;
         }
+
+                    // Purchase cancellation buttons
+            if (
+                interaction.customId.startsWith("purchase_cancel_buyer:") ||
+                interaction.customId.startsWith("purchase_cancel_dealer:")
+            ) {
+                const buyCommand = client.commands.get("buy");
+
+                if (buyCommand?.handleButton) {
+                    await buyCommand.handleButton(interaction);
+                }
+
+                return;
+            }
         
 
         // Handle button interactions
@@ -93,6 +116,21 @@ client.on("interactionCreate", async interaction => {
                 return;
             }
 
+            // Marketplace pagination buttons
+if (interaction.customId.startsWith("market_")) {
+    console.log("Marketplace button received:", interaction.customId);
+
+    const marketCommand = client.commands.get("market");
+
+    if (marketCommand?.handleButton) {
+        await marketCommand.handleButton(interaction);
+    } else {
+        console.error("Marketplace command or handleButton not found.");
+    }
+
+    return;
+}
+
                         // Product management buttons
             if (interaction.customId.startsWith("product_")) {
                 const productCommand = client.commands.get("product");
@@ -124,6 +162,28 @@ client.on("interactionCreate", async interaction => {
 
     if (productCommand?.handleSelectMenu) {
         await productCommand.handleSelectMenu(interaction);
+    }
+
+    return;
+}
+
+// Marketplace pagination buttons
+if (interaction.customId.startsWith("market_")) {
+    const marketCommand = client.commands.get("market");
+
+    if (marketCommand?.handleButton) {
+        await marketCommand.handleButton(interaction);
+    }
+
+    return;
+}
+
+// Marketplace pagination buttons
+if (interaction.customId.startsWith("market_")) {
+    const marketCommand = client.commands.get("market");
+
+    if (marketCommand?.handleButton) {
+        await marketCommand.handleButton(interaction);
     }
 
     return;

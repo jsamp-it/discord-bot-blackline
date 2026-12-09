@@ -468,24 +468,27 @@ module.exports = {
             }
 
             // Calculate stock already committed to active listings.
-            const [listedRows] = await connection.execute(
-                `SELECT COALESCE(
-                    SUM(
-                        total_quantity
-                        - sold_quantity
-                    ),
-                    0
-                 ) AS listed_quantity
-                 FROM market_listings
-                 WHERE dealer_id = ?
-                   AND product_id = ?
-                   AND status = 'active'`,
-                [interaction.user.id, productId]
-            );
+const [listedRows] = await connection.execute(
+    `SELECT COALESCE(
+        SUM(
+            GREATEST(
+                CAST(total_quantity AS SIGNED)
+                - CAST(sold_quantity AS SIGNED),
+                0
+            )
+        ),
+        0
+     ) AS listed_quantity
+     FROM market_listings
+     WHERE dealer_id = ?
+       AND product_id = ?
+       AND status = 'active'`,
+    [interaction.user.id, productId]
+);
 
             const ownedStock = Number(inventory[0].quantity);
-            const reservedStock = Number(inventory[0].reserved_quantity);
-            const listedStock = Number(listedRows[0].listed_quantity);
+const reservedStock = Number(inventory[0].reserved_quantity);
+const listedStock = Number(listedRows[0].listed_quantity);
 
             const availableStock = Math.max(
                 0,
@@ -818,7 +821,12 @@ module.exports = {
                         listings.map(listing => ({
                             label: `Listing #${listing.id} - ${listing.product_name}`,
                             description:
-                                `Available: ${Number(listing.total_quantity) - Number(listing.reserved_quantity) - Number(listing.sold_quantity)}`,
+    `Available: ${Math.max(
+        0,
+        Number(listing.total_quantity) -
+        Number(listing.reserved_quantity) -
+        Number(listing.sold_quantity)
+    )}`,
                             value: String(listing.id)
                         }))
                     );
@@ -851,14 +859,16 @@ module.exports = {
                         p.id,
                         p.name,
                         GREATEST(
-                            di.quantity
-                            - di.reserved_quantity
-                            - COALESCE(
+    CAST(di.quantity AS SIGNED)
+    - COALESCE(
                                 SUM(
                                     CASE
                                         WHEN ml.status = 'active'
-                                        THEN ml.total_quantity
-                                        - ml.sold_quantity
+                                        THEN GREATEST(
+    CAST(ml.total_quantity AS SIGNED)
+    - CAST(ml.sold_quantity AS SIGNED),
+    0
+)
                                         ELSE 0
                                     END
                                 ),

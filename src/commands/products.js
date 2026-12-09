@@ -44,44 +44,42 @@ module.exports = {
                 });
             }
 
-            const embed = new EmbedBuilder()
-                .setColor(0x2B2D31)
-                .setTitle("BLACKLINE — Product Management")
-                .setDescription(
-                    "Welcome to the product management panel.\n\n" +
-                    "Use the buttons below to manage the BLACKLINE catalog."
-                )
-                .addFields(
-                    {
-                        name: "Add Product",
-                        value: "Add a new product to the catalog.",
-                        inline: true
-                    },
-                    {
-                        name: "Edit Product",
-                        value: "Update an existing product's details.",
-                        inline: true
-                    },
-                    {
-                        name: "Remove Product",
-                        value: "Deactivate a product without deleting its history.",
-                        inline: true
-                    },
-                    {
-                        name: "Browse Products",
-                        value: "View the complete product catalog.",
-                        inline: true
-                    },
-                    {
-                        name: "Reactivate Product",
-                        value: "Restore a previously deactivated product.",
-                        inline: true
-                    }
-                )
-                .setFooter({
-                    text: "BLACKLINE • Moderator Panel"
-                })
-                .setTimestamp();
+                        const [products] = await db.execute(
+                `SELECT id, name, description, system_price, is_active
+                 FROM products
+                 ORDER BY name ASC`
+            );
+
+            const productEntries = products.map(product =>
+    `**${product.name}** (ID: ${product.id})\n` +
+    `${product.description || "No description provided."}\n` +
+    `System Stock Price: **${Number(product.system_price).toLocaleString()}**\n` +
+    `Status: **${product.is_active ? "Active" : "Inactive"}**`
+);
+
+let description = "";
+
+for (const entry of productEntries) {
+    const nextDescription = description
+        ? `${description}\n\n${entry}`
+        : entry;
+
+    if (nextDescription.length > 4000) {
+        description += "\n\n*Catalog truncated. Some products are not displayed.*";
+        break;
+    }
+
+    description = nextDescription;
+}
+
+const embed = new EmbedBuilder()
+    .setColor(0x2B2D31)
+    .setTitle("BLACKLINE - Complete Product Catalog")
+    .setDescription(description)
+    .setFooter({
+        text: `Total Products: ${products.length}`
+    })
+    .setTimestamp();
 
             const row = new ActionRowBuilder()
                 .addComponents(
@@ -134,7 +132,8 @@ module.exports = {
                     `SELECT id, name, description, system_price
                      FROM products
                      WHERE is_active = TRUE
-                     ORDER BY name ASC`
+ORDER BY name ASC
+LIMIT 25`
                 );
 
                 if (products.length === 0) {
@@ -143,7 +142,31 @@ module.exports = {
                     );
                 }
 
-                const productList = products.map(product =>
+                                const header = "**BLACKLINE PRODUCT CATALOG**\n\n";
+                let content = header;
+                let displayed = 0;
+
+                for (const product of products) {
+                    const entry =
+                        `**${product.name}** (ID: ${product.id})\n` +
+                        `${(product.description || "No description provided.").slice(0, 500)}\n` +
+                        `System stock price: **${Number(product.system_price).toLocaleString()}**`;
+
+                    const nextContent = content + (displayed > 0 ? "\n\n" : "") + entry;
+
+                    if (nextContent.length > 1900) {
+                        break;
+                    }
+
+                    content = nextContent;
+                    displayed++;
+                }
+
+                if (displayed < products.length) {
+                    content += `\n\n*Showing ${displayed} of ${products.length} products. Some products were omitted to fit Discord's message limit.*`;
+                }
+
+                await interaction.editReply({ content });const productList = products.map(product =>
                     `**${product.name}** (ID: ${product.id})\n` +
                     `${product.description}\n` +
                     `System stock price: **${Number(product.system_price).toLocaleString()}**`
@@ -217,7 +240,8 @@ module.exports = {
                 `SELECT id, name
                  FROM products
                  WHERE is_active = TRUE
-                 ORDER BY name ASC`
+                ORDER BY name ASC
+                 LIMIT 25`
             );
 
             if (products.length === 0) {
@@ -253,7 +277,8 @@ module.exports = {
         `SELECT id, name
          FROM products
          WHERE is_active = TRUE
-         ORDER BY name ASC`
+                  ORDER BY name ASC
+         LIMIT 25`
     );
 
     if (products.length === 0) {
@@ -301,17 +326,31 @@ if (interaction.customId === "product_browse") {
             );
         }
 
+                let description = "";
+
+        for (const product of products) {
+            const entry =
+                `**${product.name}** (ID: ${product.id})\n` +
+                `${(product.description || "No description provided.").slice(0, 1000)}\n` +
+                `System Stock Price: **${Number(product.system_price).toLocaleString()}**\n` +
+                `Status: **${product.is_active ? "Active" : "Inactive"}**`;
+
+            const nextDescription = description
+                ? `${description}\n\n${entry}`
+                : entry;
+
+            if (nextDescription.length > 3900) {
+                description += "\n\n*Catalog truncated. Some products are not displayed.*";
+                break;
+            }
+
+            description = nextDescription;
+        }
+
         const embed = new EmbedBuilder()
             .setColor(0x2B2D31)
-            .setTitle("BLACKLINE — Complete Product Catalog")
-            .setDescription(
-                products.map(product =>
-                    `**${product.name}** (ID: ${product.id})\n` +
-                    `${product.description || "No description provided."}\n` +
-                    `System Stock Price: **${Number(product.system_price).toLocaleString()}**\n` +
-                    `Status: **${product.is_active ? "Active" : "Inactive"}**`
-                ).join("\n\n")
-            )
+            .setTitle("BLACKLINE - Complete Product Catalog")
+            .setDescription(description)
             .setFooter({
                 text: `Total Products: ${products.length}`
             })
@@ -335,7 +374,8 @@ if (interaction.customId === "product_reactivate") {
         `SELECT id, name
          FROM products
          WHERE is_active = FALSE
-         ORDER BY name ASC`
+ORDER BY name ASC
+LIMIT 25`
     );
 
     if (products.length === 0) {

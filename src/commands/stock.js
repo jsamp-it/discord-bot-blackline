@@ -179,7 +179,7 @@ module.exports = {
                     );
                 }
 
-                await connection.execute(
+                const [cancelResult] = await connection.execute(
                     `UPDATE stock_purchases
                      SET status = 'failed',
                          error_message = 'Cancelled by dealer'
@@ -187,9 +187,15 @@ module.exports = {
                     [purchaseId]
                 );
 
+                if (cancelResult.affectedRows !== 1) {
+                    await connection.rollback();
+                    return interaction.editReply(
+                        "This purchase could not be cancelled. Please try again."
+                    );
+                }
+
                 await connection.commit();
 
-await connection.commit();
 
 connection.release();
 connection = null;
@@ -219,6 +225,11 @@ return interaction.editReply(
             );
 
             await connection.commit();
+
+            
+connection.release();
+connection = null;
+
 
             // Recheck balance immediately before attempting payment.
             const balance = await getUserBalance(
@@ -296,13 +307,19 @@ let paymentResult;
             }
 
             // Payment confirmed by UnbelievaBoat.
-            await db.execute(
+            const [paymentSaved] = await db.execute(
                 `UPDATE stock_purchases
                  SET status = 'payment_confirmed',
                      payment_response = ?
                  WHERE id = ? AND status = 'processing'`,
                 [JSON.stringify(paymentResult), purchaseId]
             );
+
+            if (paymentSaved.affectedRows !== 1) {
+                throw new Error(
+                    "Payment succeeded, but confirmation could not be saved."
+                );
+            }
 
             // Record inventory after payment confirmation.
             connection = await db.getConnection();
