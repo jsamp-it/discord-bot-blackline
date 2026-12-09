@@ -742,6 +742,15 @@ if (interaction.customId === "product_reactivate_select") {
 
     async handleModalSubmit(interaction) {
         console.log("PRODUCT MODAL HANDLER REACHED:", interaction.customId);
+        console.log("[PRODUCT MODAL PERMISSION DEBUG]", {
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    configuredModeratorRoleId: require("../config").roles.moderator,
+    memberRoles: interaction.member?.roles?.cache
+        ? [...interaction.member.roles.cache.keys()]
+        : interaction.member?.roles,
+    isModerator: isModerator(interaction.member)
+});
         if (!isModerator(interaction.member)) {
             return interaction.reply({
                 content: "Only moderators can manage products.",
