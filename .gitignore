@@ -1,8 +1,29 @@
+
 node_modules/
+
+# Environment files
 .env
 .env.*
 !.env.example
+
+# Logs
 *.log
 logs/
+
+# Database backups
+*.sql
+*.sql.gz
+
+# Temporary backup files
+*.backup
+*.bak
+
+# Temporary test files
+src/commands/save-test.txt
+
+# Local certificates
+# Keep certs/isrgrootx1.pem available for TiDB TLS.
+
+# OS files
 .DS_Store
 Thumbs.db
