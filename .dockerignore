@@ -9,3 +9,4 @@ node_modules
 *.backup
 *.bak
 npm-debug.log
+inspect-*.js
