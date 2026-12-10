@@ -12,7 +12,7 @@ const {
 } = require("discord.js");
 
 const db = require("../database/connection");
-const { isDealer } = require("../utils/permissions");
+const { isDealer, isCustomer } = require("../utils/permissions");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -20,12 +20,15 @@ module.exports = {
         .setDescription("Open your BLACKLINE Listing Manager."),
 
     async execute(interaction) {
-        if (!isDealer(interaction.member)) {
-            return interaction.reply({
-                content: "Only registered dealers can manage listings.",
-                ephemeral: true
-            });
-        }
+        if (
+    !isDealer(interaction.member) &&
+    !isCustomer(interaction.member)
+) {
+    return interaction.reply({
+        content: "You need the Dealer or Citizen role to access listings.",
+        ephemeral: true
+    });
+}
 
         const embed = new EmbedBuilder()
             .setColor(0x2B2D31)
@@ -181,12 +184,15 @@ module.exports = {
             });
         }
 
-        if (!isDealer(interaction.member)) {
-            return interaction.reply({
-                content: "Only registered dealers can use this panel.",
-                ephemeral: true
-            });
-        }
+        if (
+    !isDealer(interaction.member) &&
+    !isCustomer(interaction.member)
+) {
+    return interaction.reply({
+        content: "You need the Dealer or Citizen role to use this panel.",
+        ephemeral: true
+    });
+}
 
         
         if (interaction.customId === "listing_edit_select") {
@@ -258,12 +264,15 @@ module.exports = {
 
 
     async handleModalSubmit(interaction) {
-        if (!isDealer(interaction.member)) {
-            return interaction.reply({
-                content: "Only registered dealers can create listings.",
-                ephemeral: true
-            });
-        }
+    if (
+        !isDealer(interaction.member) &&
+        !isCustomer(interaction.member)
+    ) {
+        return interaction.reply({
+            content: "You need the Dealer or Citizen role to create listings.",
+            ephemeral: true
+        });
+    }
 
         
         if (interaction.customId.startsWith("listing_edit_modal:")) {
@@ -607,12 +616,15 @@ const listedStock = Number(listedRows[0].listed_quantity);
 
 
     async handleButton(interaction) {
-        if (!isDealer(interaction.member)) {
-            return interaction.reply({
-                content: "Only registered dealers can use this panel.",
-                ephemeral: true
-            });
-        }
+    if (
+        !isDealer(interaction.member) &&
+        !isCustomer(interaction.member)
+    ) {
+        return interaction.reply({
+            content: "You need the Dealer or Citizen role to use this panel.",
+            ephemeral: true
+        });
+    }
 
 
         if (interaction.customId === "listing_edit") {

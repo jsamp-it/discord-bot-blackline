@@ -1,4 +1,5 @@
 
+
 const config = require("../config");
 
 function hasRole(member, roleId) {
@@ -23,7 +24,12 @@ function isDealer(member) {
     return hasRole(member, config.roles.dealer);
 }
 
+function isCustomer(member) {
+    return hasRole(member, config.roles.customer);
+}
+
 module.exports = {
     isModerator,
-    isDealer
+    isDealer,
+    isCustomer
 };
