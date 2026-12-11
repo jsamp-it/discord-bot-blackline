@@ -2,6 +2,10 @@
 
 const config = require("../config");
 
+function isOwner(member) {
+    return member?.id === config.owner.userId;
+}
+
 function hasRole(member, roleId) {
     if (!member || !roleId) return false;
 
@@ -17,18 +21,19 @@ function hasRole(member, roleId) {
 }
 
 function isModerator(member) {
-    return hasRole(member, config.roles.moderator);
+    return isOwner(member) || hasRole(member, config.roles.moderator);
 }
 
 function isDealer(member) {
-    return hasRole(member, config.roles.dealer);
+    return isOwner(member) || hasRole(member, config.roles.dealer);
 }
 
 function isCustomer(member) {
-    return hasRole(member, config.roles.customer);
+    return isOwner(member) || hasRole(member, config.roles.customer);
 }
 
 module.exports = {
+    isOwner,
     isModerator,
     isDealer,
     isCustomer

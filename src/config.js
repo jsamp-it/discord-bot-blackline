@@ -6,6 +6,7 @@ const requiredVariables = [
     "CLIENT_ID",
     "GUILD_ID",
     "MODERATOR_ROLE_ID",
+        "OWNER_USER_ID",
 "DEALER_ROLE_ID",
 "CUSTOMER_ROLE_ID",
 "DEALER_CHANNEL_ID",
@@ -31,6 +32,10 @@ const config = {
         token: process.env.DISCORD_TOKEN,
         clientId: process.env.CLIENT_ID,
         guildId: process.env.GUILD_ID
+    },
+
+        owner: {
+        userId: process.env.OWNER_USER_ID
     },
 
     roles: {

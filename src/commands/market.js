@@ -11,7 +11,8 @@ const db = require("../database/connection");
 const config = require("../config");
 const {
     isDealer,
-    isModerator
+    isModerator,
+    isCustomer
 } = require("../utils/permissions");
 
 const PAGE_SIZE = 5;
@@ -105,17 +106,16 @@ module.exports = {
             });
         }
 
-        const isCustomer = interaction.member.roles.cache.has(
-            config.roles.customer
-        );
-
-        if (!isCustomer && !isDealer(interaction.member) &&
-            !isModerator(interaction.member)) {
-            return interaction.reply({
-                content: "You must be a verified Citizen to browse the marketplace.",
-                ephemeral: true
-            });
-        }
+        if (
+    !isCustomer(interaction.member) &&
+    !isDealer(interaction.member) &&
+    !isModerator(interaction.member)
+) {
+    return interaction.reply({
+        content: "You must be a verified Citizen to browse the marketplace.",
+        ephemeral: true
+    });
+}
 
         await interaction.deferReply();
 

@@ -10,6 +10,7 @@ const {
 
 const db = require("../database/connection");
 const config = require("../config");
+const { isCustomer } = require("../utils/permissions");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -51,11 +52,11 @@ module.exports = {
                 );
             }
 
-            if (!interaction.member.roles.cache.has(config.roles.customer)) {
-                return interaction.editReply(
-                    "You need the Customer role to purchase marketplace listings."
-                );
-            }
+            if (!isCustomer(interaction.member)) {
+    return interaction.editReply(
+        "You need the Citizen role to purchase marketplace listings."
+    );
+}
 
             connection = await db.getConnection();
 
@@ -213,6 +214,17 @@ const botMember = await interaction.guild.members.fetch(botId);
                             PermissionFlagsBits.EmbedLinks
                         ]
                     },
+
+                    {
+    id: config.owner.userId,
+    allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks
+    ]
+},
                     {
                         id: botId,
                         allow: [
