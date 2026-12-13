@@ -34,11 +34,29 @@ const pool = mysql.createPool(poolConfig);
 pool.getConnection()
     .then(async connection => {
         try {
-            const [rows] = await connection.query(
-                `SELECT DATABASE() AS db, @@hostname AS host`
-            );
+            const [rows] = await connection.query(`
+                SELECT
+                    DATABASE() AS database_name,
+                    @@hostname AS mysql_hostname,
+                    @@port AS mysql_port
+            `);
 
-            console.log("[DATABASE CONNECTION CHECK]", rows[0]);
+            const [columns] = await connection.query(`
+                SELECT COUNT(*) AS column_exists
+                FROM information_schema.columns
+                WHERE table_schema = DATABASE()
+                  AND table_name = 'products'
+                  AND column_name = 'current_market_price'
+            `);
+
+            console.log("[DATABASE CONNECTION CHECK]", {
+                configuredHost: process.env.DB_HOST || "(unset)",
+                configuredPort: process.env.DB_PORT || "(unset)",
+                configuredDatabase: process.env.DB_NAME || "(unset)",
+                server: rows[0],
+                currentMarketPriceColumnExists:
+                    Number(columns[0].column_exists) === 1
+            });
         } finally {
             connection.release();
         }
