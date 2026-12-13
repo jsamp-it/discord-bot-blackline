@@ -31,5 +31,20 @@ if (process.env.DB_SSL === "true") {
 }
 
 const pool = mysql.createPool(poolConfig);
+pool.getConnection()
+    .then(async connection => {
+        try {
+            const [rows] = await connection.query(
+                `SELECT DATABASE() AS db, @@hostname AS host`
+            );
+
+            console.log("[DATABASE CONNECTION CHECK]", rows[0]);
+        } finally {
+            connection.release();
+        }
+    })
+    .catch(error => {
+        console.error("[DATABASE CONNECTION CHECK FAILED]", error.message);
+    });
 
 module.exports = pool;
