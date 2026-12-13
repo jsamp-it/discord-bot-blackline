@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS gold_bar_sales (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     discord_interaction_id VARCHAR(30) NOT NULL UNIQUE,
     customer_id VARCHAR(20) NOT NULL,
+    seller_type ENUM('customer', 'dealer') NOT NULL DEFAULT 'customer',
     product_id INT UNSIGNED NOT NULL,
     quantity INT UNSIGNED NOT NULL,
     unit_price BIGINT UNSIGNED NOT NULL,
@@ -217,6 +218,7 @@ CREATE TABLE IF NOT EXISTS gold_bar_sales (
 
     payment_started_at DATETIME DEFAULT NULL,
     payment_response JSON DEFAULT NULL,
+    inventory_restored_at DATETIME DEFAULT NULL,
     error_message TEXT,
 
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

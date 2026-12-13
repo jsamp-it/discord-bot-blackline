@@ -1,5 +1,6 @@
 const db = require("./database/connection");
 const { updateGoldBarMarketMessage } = require("./utils/stockMarket");
+const { recoverGoldBarSales } = require("./utils/goldBarSales");
 require("dotenv").config();
 process.on("uncaughtException", error => {
     console.error("Uncaught exception:", error);
@@ -64,7 +65,11 @@ client.on("interactionCreate", async interaction => {
             return;
         }
 
-                    // Purchase cancellation buttons
+
+        // Handle button interactions
+        if (interaction.isButton()) {
+
+                        // Purchase cancellation buttons
             if (
                 interaction.customId.startsWith("purchase_cancel_buyer:") ||
                 interaction.customId.startsWith("purchase_cancel_dealer:")
@@ -77,10 +82,17 @@ client.on("interactionCreate", async interaction => {
 
                 return;
             }
-        
 
-        // Handle button interactions
-        if (interaction.isButton()) {
+                        // Gold Bar quick-sell buttons
+            if (interaction.customId.startsWith("goldbar:")) {
+                const inventoryCommand = client.commands.get("inventory");
+
+                if (inventoryCommand?.handleButton) {
+                    await inventoryCommand.handleButton(interaction);
+                }
+
+                return;
+            }
 
             // Stock purchase buttons
             if (
@@ -151,66 +163,44 @@ if (interaction.customId.startsWith("market_")) {
         }
 
 
-        // Handle listing dropdown selections
+
+        // Handle listing and product dropdown selections
         if (interaction.isStringSelectMenu()) {
+            // Listing dropdown selections
             if (interaction.customId.startsWith("listing_")) {
                 const listingCommand = client.commands.get("listing");
 
                 if (listingCommand?.handleSelectMenu) {
                     await listingCommand.handleSelectMenu(interaction);
                 }
-                
 
                 return;
             }
 
+            // Product dropdown selections
             if (interaction.customId.startsWith("product_")) {
-    const productCommand = client.commands.get("product");
+                const productCommand = client.commands.get("product");
 
-    if (productCommand?.handleSelectMenu) {
-        await productCommand.handleSelectMenu(interaction);
-    }
+                if (productCommand?.handleSelectMenu) {
+                    await productCommand.handleSelectMenu(interaction);
+                }
 
-    return;
-}
-
-// Marketplace pagination buttons
-if (interaction.customId.startsWith("market_")) {
-    const marketCommand = client.commands.get("market");
-
-    if (marketCommand?.handleButton) {
-        await marketCommand.handleButton(interaction);
-    }
-
-    return;
-}
-
-// Marketplace pagination buttons
-if (interaction.customId.startsWith("market_")) {
-    const marketCommand = client.commands.get("market");
-
-    if (marketCommand?.handleButton) {
-        await marketCommand.handleButton(interaction);
-    }
-
-    return;
-}
-
-            
-            // Product management buttons
-if (interaction.customId.startsWith("product_")) {
-    const productCommand = client.commands.get("product");
-
-    if (productCommand?.handleButton) {
-        await productCommand.handleButton(interaction);
-    }
-
-    return;
-}
+                return;
+            }
         }
+
 
         // Handle listing modal submissions
         if (interaction.isModalSubmit()) {
+                if (interaction.customId.startsWith("goldbar:")) {
+        const inventoryCommand = client.commands.get("inventory");
+
+        if (inventoryCommand?.handleModalSubmit) {
+            await inventoryCommand.handleModalSubmit(interaction);
+        }
+
+        return;
+    }
     if (interaction.customId.startsWith("listing_")) {
         const listingCommand = client.commands.get("listing");
 
@@ -311,6 +301,7 @@ async function recoverPurchaseTransactions() {
 
 recoverStockPurchases()
     .then(() => recoverPurchaseTransactions())
+    .then(() => recoverGoldBarSales())
     .then(() => client.login(process.env.DISCORD_TOKEN))
     .catch(error => {
         console.error("Purchase recovery failed:", error);
