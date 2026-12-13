@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS products (
     name VARCHAR(100) NOT NULL UNIQUE,
     description TEXT,
     system_price BIGINT UNSIGNED NOT NULL,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+current_market_price BIGINT UNSIGNED NULL,
+is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -194,4 +195,46 @@ CREATE TABLE IF NOT EXISTS stock_purchases (
     INDEX idx_stock_dealer (dealer_id),
     INDEX idx_stock_status (status),
     INDEX idx_stock_product (product_id)
+) ENGINE=InnoDB;
+
+-- 10. GOLD BAR SALES
+CREATE TABLE IF NOT EXISTS gold_bar_sales (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    discord_interaction_id VARCHAR(30) NOT NULL UNIQUE,
+    customer_id VARCHAR(20) NOT NULL,
+    product_id INT UNSIGNED NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    unit_price BIGINT UNSIGNED NOT NULL,
+    total_amount BIGINT UNSIGNED NOT NULL,
+
+    status ENUM(
+        'processing',
+        'payment_confirmed',
+        'completed',
+        'failed',
+        'needs_review'
+    ) NOT NULL DEFAULT 'processing',
+
+    payment_started_at DATETIME DEFAULT NULL,
+    payment_response JSON DEFAULT NULL,
+    error_message TEXT,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (product_id) REFERENCES products(id),
+
+    INDEX idx_gold_sale_customer (customer_id),
+    INDEX idx_gold_sale_status (status)
+) ENGINE=InnoDB;
+
+
+-- 11. STOCK MARKET STATE
+CREATE TABLE IF NOT EXISTS stock_market_state (
+    state_key VARCHAR(50) PRIMARY KEY,
+    channel_id VARCHAR(20) NOT NULL,
+    message_id VARCHAR(20) DEFAULT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;

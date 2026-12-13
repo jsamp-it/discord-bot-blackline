@@ -14,6 +14,7 @@ const {
 
 const db = require("../database/connection");
 const { isModerator, isDealer } = require("../utils/permissions");
+const { updateGoldBarMarketMessage } = require("../utils/stockMarket");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -118,12 +119,21 @@ const embed = new EmbedBuilder()
                         .setStyle(ButtonStyle.Secondary)
                 );
 
+                const marketPriceRow = new ActionRowBuilder()
+    .addComponents(
+        new ButtonBuilder()
+            .setCustomId("product_set_market_price")
+            .setLabel("Set Market Price")
+            .setStyle(ButtonStyle.Success)
+    );
+
             return interaction.reply({
                 embeds: [embed],
-                components: [row],
+                components: [row, marketPriceRow],
                 ephemeral: true
             });
         }
+        
 
         // LIST PRODUCTS — EXISTING BEHAVIOR PRESERVED
         if (action === "list") {
@@ -202,6 +212,52 @@ LIMIT 25`
                 ephemeral: true
             });
         }
+
+        if (interaction.customId === "product_set_market_price") {
+    try {
+        const [products] = await db.execute(
+            `SELECT id, name, current_market_price
+             FROM products
+             WHERE id = 6 AND name = 'Gold Bar'
+             LIMIT 1`
+        );
+
+        if (products.length === 0) {
+            return interaction.reply({
+                content: "Gold Bar was not found.",
+                ephemeral: true
+            });
+        }
+
+        const product = products[0];
+
+        const priceInput = new TextInputBuilder()
+            .setCustomId("gold_bar_market_price")
+            .setLabel("New Gold Bar Market Price")
+            .setStyle(TextInputStyle.Short)
+            .setPlaceholder("Enter a positive whole number")
+            .setValue(String(product.current_market_price || 150000))
+            .setRequired(true)
+            .setMaxLength(10);
+
+        const modal = new ModalBuilder()
+            .setCustomId("product_set_market_price_modal")
+            .setTitle("Set Gold Bar Market Price")
+            .addComponents(
+                new ActionRowBuilder().addComponents(priceInput)
+            );
+
+        return interaction.showModal(modal);
+
+    } catch (error) {
+        console.error("Gold Bar market price modal error:", error);
+
+        return interaction.reply({
+            content: "Unable to open the market price editor.",
+            ephemeral: true
+        });
+    }
+}
 
         if (interaction.customId === "product_add") {
             const modal = new ModalBuilder()
@@ -757,6 +813,107 @@ if (interaction.customId === "product_reactivate_select") {
                 ephemeral: true
             });
         }
+
+        if (interaction.customId === "product_set_market_price_modal") {
+    const rawPrice = interaction.fields
+        .getTextInputValue("gold_bar_market_price")
+        .trim();
+
+    const newPrice = Number(rawPrice);
+
+    if (
+        !/^\d+$/.test(rawPrice) ||
+        !Number.isSafeInteger(newPrice) ||
+        newPrice <= 0 ||
+        newPrice > 2147483647
+    ) {
+        return interaction.reply({
+            content: "Enter a valid positive whole number. Maximum: 2,147,483,647.",
+            ephemeral: true
+        });
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    let connection;
+
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+
+        const [products] = await connection.execute(
+            `SELECT id, name, current_market_price
+             FROM products
+             WHERE id = 6 AND name = 'Gold Bar'
+             FOR UPDATE`
+        );
+
+        if (products.length === 0) {
+            await connection.rollback();
+
+            return interaction.editReply("Gold Bar was not found.");
+        }
+
+        const oldPrice = Number(products[0].current_market_price);
+
+        await connection.execute(
+            `UPDATE products
+             SET current_market_price = ?
+             WHERE id = 6`,
+            [newPrice]
+        );
+
+        await connection.execute(
+            `INSERT INTO audit_logs
+                (actor_id, action, target_type, target_id, details)
+             VALUES (?, ?, ?, ?, ?)`,
+            [
+                interaction.user.id,
+                "GOLD_BAR_MARKET_PRICE_UPDATED",
+                "product",
+                "6",
+                JSON.stringify({
+                    product: "Gold Bar",
+                    old_price: oldPrice,
+                    new_price: newPrice
+                })
+            ]
+        );
+
+        await connection.commit();
+
+try {
+    await updateGoldBarMarketMessage(interaction.client);
+} catch (marketError) {
+    console.error("Gold Bar market display update failed:", marketError);
+
+    return interaction.editReply(
+        `Market price saved at ₱${newPrice.toLocaleString()}, ` +
+        "but the stock market display could not be updated. Check the bot logs."
+    );
+}
+
+return interaction.editReply(
+    `Gold Bar market price updated successfully.\n\n` +
+    `Previous Price: **₱${oldPrice.toLocaleString()}**\n` +
+    `New Price: **₱${newPrice.toLocaleString()}**`
+);
+
+    } catch (error) {
+        if (connection) {
+            await connection.rollback().catch(console.error);
+        }
+
+        console.error("Gold Bar market price update error:", error);
+
+        return interaction.editReply(
+            "Unable to update the Gold Bar market price."
+        );
+
+    } finally {
+        if (connection) connection.release();
+    }
+}
 
         if (interaction.customId === "product_add_modal") {
             const name = interaction.fields

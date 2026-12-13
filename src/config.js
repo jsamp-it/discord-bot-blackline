@@ -11,6 +11,7 @@ const requiredVariables = [
 "CUSTOMER_ROLE_ID",
 "DEALER_CHANNEL_ID",
     "MARKET_CHANNEL_ID",
+    "STOCK_MARKET_CHANNEL_ID",
     "REVIEWS_CHANNEL_ID",
     "LOGS_CHANNEL_ID",
     "TICKETS_CATEGORY_ID",
@@ -47,6 +48,7 @@ const config = {
     channels: {
         dealers: process.env.DEALER_CHANNEL_ID,
         market: process.env.MARKET_CHANNEL_ID,
+        stockMarket: process.env.STOCK_MARKET_CHANNEL_ID,
         reviews: process.env.REVIEWS_CHANNEL_ID,
         logs: process.env.LOGS_CHANNEL_ID,
         ticketsCategory: process.env.TICKETS_CATEGORY_ID

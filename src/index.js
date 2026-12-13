@@ -1,4 +1,5 @@
 const db = require("./database/connection");
+const { updateGoldBarMarketMessage } = require("./utils/stockMarket");
 require("dotenv").config();
 process.on("uncaughtException", error => {
     console.error("Uncaught exception:", error);
@@ -34,13 +35,19 @@ for (const file of commandFiles) {
     client.commands.set(command.data.name, command);
 }
 
-client.once("clientReady", () => {
+client.once("clientReady", async () => {
     console.log("--------------------------------");
     console.log("       BLACKLINE ONLINE");
     console.log("--------------------------------");
     console.log(`Logged in as ${client.user.tag}`);
     console.log(`Loaded ${client.commands.size} commands`);
     console.log("--------------------------------");
+
+        try {
+        await updateGoldBarMarketMessage(client);
+    } catch (error) {
+        console.error("Gold Bar stock market initialization failed:", error);
+    }
 });
 
 client.on("interactionCreate", async interaction => {
