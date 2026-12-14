@@ -53,23 +53,6 @@ client.once("clientReady", async () => {
     console.log("--------------------------------");
 
     try {
-        await log({
-            action: "LOGGER_DISCORD_TEST",
-            targetType: "system",
-            targetId: "northflank",
-            details: {
-                message: "BLACKLINE Phase 2 notification test successful.",
-                environment: "Northflank"
-            },
-            notify: true
-        });
-
-        console.log("[LOGGER] Discord notification test completed.");
-    } catch (error) {
-        console.error("[LOGGER] Discord notification test failed:", error);
-    }
-
-    try {
         await updateGoldBarMarketMessage(client);
     } catch (error) {
         console.error("Gold Bar stock market initialization failed:", error);
