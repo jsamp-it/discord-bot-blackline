@@ -1,6 +1,12 @@
 const db = require("./database/connection");
 const { updateGoldBarMarketMessage } = require("./utils/stockMarket");
 const { recoverGoldBarSales } = require("./utils/goldBarSales");
+
+const {
+    log,
+    setDiscordClient
+} = require("./utils/logger");
+
 require("dotenv").config();
 process.on("uncaughtException", error => {
     console.error("Uncaught exception:", error);
@@ -37,6 +43,21 @@ for (const file of commandFiles) {
 }
 
 client.once("clientReady", async () => {
+        setDiscordClient(client);
+                log({
+            action: "LOGGER_DISCORD_TEST",
+            targetType: "system",
+            targetId: "northflank",
+            details: {
+                message: "BLACKLINE centralized Discord logging is operational.",
+                environment: "Northflank"
+            },
+            notify: true
+        }).then(logId => {
+            console.log(`[LOGGER] Discord test completed. Log ID: ${logId}`);
+        }).catch(error => {
+            console.error("[LOGGER] Discord test failed:", error);
+        });
     console.log("--------------------------------");
     console.log("       BLACKLINE ONLINE");
     console.log("--------------------------------");
@@ -52,7 +73,45 @@ client.once("clientReady", async () => {
 });
 
 client.on("interactionCreate", async interaction => {
-    try {
+
+    let interactionType = "OTHER";
+    let action = "INTERACTION_OTHER";
+    let component = null;
+
+    if (interaction.isChatInputCommand()) {
+        interactionType = "SLASH_COMMAND";
+        action = "COMMAND_USED";
+    } else if (interaction.isButton()) {
+        interactionType = "BUTTON";
+        action = "BUTTON_USED";
+        component = interaction.customId.split(/[:_]/)[0];
+    } else if (interaction.isStringSelectMenu()) {
+        interactionType = "DROPDOWN";
+        action = "DROPDOWN_USED";
+        component = interaction.customId.split(/[:_]/)[0];
+    } else if (interaction.isModalSubmit()) {
+        interactionType = "MODAL";
+        action = "MODAL_SUBMITTED";
+        component = interaction.customId.split(/[:_]/)[0];
+    }
+
+    // Logging must never interrupt normal interaction processing.
+    log({
+        actorId: interaction.user.id,
+        action,
+        targetType: "guild",
+        targetId: interaction.guildId,
+        details: {
+            interactionType,
+            command: interaction.commandName || null,
+            component,
+            channelId: interaction.channelId
+        }
+    }).catch(error => {
+        console.error("[LOGGER] Interaction logging failed:", error);
+    });
+
+        try {
         // Handle slash commands
         if (interaction.isChatInputCommand()) {
             const command = client.commands.get(
@@ -64,9 +123,6 @@ client.on("interactionCreate", async interaction => {
             await command.execute(interaction);
             return;
         }
-
-
-        // Handle button interactions
         if (interaction.isButton()) {
 
                         // Purchase cancellation buttons
