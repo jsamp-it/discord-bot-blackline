@@ -8,6 +8,69 @@ function setDiscordClient(client) {
     discordClient = client;
 }
 
+async function notifyExistingLog({
+    logId,
+    actorId = null,
+    action,
+    targetType = null,
+    targetId = null,
+    details = {}
+}) {
+    if (!discordClient) {
+        console.error("[LOGGER] Discord client is not available.");
+        return;
+    }
+
+    try {
+        const channel = await discordClient.channels.fetch(
+            config.channels.logs
+        );
+
+        if (!channel || !channel.isTextBased()) {
+            throw new Error("Configured logs channel is unavailable.");
+        }
+
+        await channel.send({
+            embeds: [{
+                color: 0x2B2D31,
+                title: `BLACKLINE LOG: ${action}`,
+                fields: [
+                    {
+                        name: "Log ID",
+                        value: String(logId),
+                        inline: true
+                    },
+                    {
+                        name: "Actor",
+                        value: actorId ? `<@${actorId}>` : "System",
+                        inline: true
+                    },
+                    {
+                        name: "Target",
+                        value: targetType
+                            ? `${targetType}: ${targetId ?? "N/A"}`
+                            : "N/A",
+                        inline: true
+                    },
+                    {
+                        name: "Details",
+                        value: formatDetails(details)
+                    }
+                ],
+                timestamp: new Date().toISOString(),
+                footer: {
+                    text: "BLACKLINE Centralized Logging"
+                }
+            }]
+        });
+    } catch (error) {
+        console.error(
+            `[LOGGER] Discord notification failed for log #${logId}:`,
+            error.message
+        );
+    }
+}
+
 async function log({
     actorId = null,
     action,
@@ -35,56 +98,15 @@ async function log({
 
     const logId = result.insertId;
 
-    if (notify && discordClient) {
-        try {
-            const channel = await discordClient.channels.fetch(
-                config.channels.logs
-            );
-
-            if (!channel || !channel.isTextBased()) {
-                throw new Error("Configured logs channel is unavailable.");
-            }
-
-            await channel.send({
-                embeds: [{
-                    color: 0x2B2D31,
-                    title: `BLACKLINE LOG: ${action}`,
-                    fields: [
-                        {
-                            name: "Log ID",
-                            value: String(logId),
-                            inline: true
-                        },
-                        {
-                            name: "Actor",
-                            value: actorId ? `<@${actorId}>` : "System",
-                            inline: true
-                        },
-                        {
-                            name: "Target",
-                            value: targetType
-                                ? `${targetType}: ${targetId ?? "N/A"}`
-                                : "N/A",
-                            inline: true
-                        },
-                        {
-                            name: "Details",
-                            value: formatDetails(details)
-                        }
-                    ],
-                    timestamp: new Date().toISOString(),
-                    footer: {
-                        text: "BLACKLINE Centralized Logging"
-                    }
-                }]
-            });
-
-        } catch (error) {
-            console.error(
-                `[LOGGER] Discord notification failed for log #${logId}:`,
-                error.message
-            );
-        }
+    if (notify) {
+        await notifyExistingLog({
+            logId,
+            actorId,
+            action,
+            targetType,
+            targetId,
+            details
+        });
     }
 
     return logId;
@@ -112,5 +134,6 @@ function formatDetails(details) {
 
 module.exports = {
     log,
+    notifyExistingLog,
     setDiscordClient
 };

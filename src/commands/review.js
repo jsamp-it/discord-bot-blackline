@@ -11,6 +11,10 @@ const db = require("../database/connection");
 const config = require("../config");
 const { isModerator } = require("../utils/permissions");
 const {
+    log,
+    notifyExistingLog
+} = require("../utils/logger");
+const {
     getUserBalance,
     editUserCash
 } = require("../utils/unbelievaboat");
@@ -19,11 +23,12 @@ function serializePaymentResponse(response) {
     return JSON.stringify(response ?? {});
 }
 
+
 async function markTransactionNeedsReview(
     ticketId,
     message
 ) {
-    await db.execute(
+    const [result] = await db.execute(
         `UPDATE transactions
          SET status = 'needs_review',
              error_message = ?
@@ -31,7 +36,25 @@ async function markTransactionNeedsReview(
            AND status = 'processing'`,
         [String(message).slice(0, 2000), ticketId]
     );
+
+    if (result.affectedRows === 1) {
+        log({
+            action: "PURCHASE_NEEDS_REVIEW",
+            targetType: "purchase_ticket",
+            targetId: ticketId,
+            details: {
+                reason: String(message).slice(0, 900)
+            },
+            notify: true
+        }).catch(error => {
+            console.error(
+                "[LOGGER] Needs-review logging failed:",
+                error
+            );
+        });
+    }
 }
+
 
 
 async function approvePurchase(interaction, ticketId) {
@@ -39,6 +62,7 @@ async function approvePurchase(interaction, ticketId) {
     let ticket;
     let transactionId;
     let totalAmount;
+    let auditLogId;
 
     // Stage 1: Initialize and lock the purchase.
     try {
@@ -612,7 +636,7 @@ async function approvePurchase(interaction, ticketId) {
         }
 
         // Audit log.
-        await connection.execute(
+        const [auditResult] = await connection.execute(
             `INSERT INTO audit_logs
                 (actor_id, action, target_type, target_id, details)
              VALUES (?, ?, ?, ?, ?)`,
@@ -630,6 +654,8 @@ async function approvePurchase(interaction, ticketId) {
                 })
             ]
         );
+
+        auditLogId = auditResult.insertId;
 
         await connection.commit();
 
@@ -655,6 +681,21 @@ async function approvePurchase(interaction, ticketId) {
             connection = null;
         }
     }
+
+    await notifyExistingLog({
+        logId: auditLogId,
+        actorId: interaction.user.id,
+        action: "PURCHASE_APPROVED",
+        targetType: "purchase_ticket",
+        targetId: ticketId,
+        details: {
+            buyerId: ticket.buyer_id,
+            dealerId: ticket.dealer_id,
+            productId: ticket.product_id,
+            quantity,
+            totalAmount
+        }
+    });
 
     // Stage 8: Close the ticket and disable the review buttons.
     try {
@@ -974,7 +1015,7 @@ if (
         }
 
         // Audit recovery.
-        await connection.execute(
+        const [auditResult] = await connection.execute(
             `INSERT INTO audit_logs
                 (actor_id, action, target_type, target_id, details)
              VALUES (?, ?, ?, ?, ?)`,
@@ -995,7 +1036,26 @@ if (
             ]
         );
 
+        const auditLogId = auditResult.insertId;
+
         await connection.commit();
+
+        await notifyExistingLog({
+            logId: auditLogId,
+            actorId: interaction.user.id,
+            action: "PURCHASE_RECOVERED",
+            targetType: "purchase_ticket",
+            targetId: ticketId,
+            details: {
+                transactionId: transaction.id,
+                buyerId: ticket.buyer_id,
+                dealerId: ticket.dealer_id,
+                productId: ticket.product_id,
+                quantity,
+                totalAmount,
+                paymentApiCallsMade: false
+            }
+        });
 
         return interaction.editReply(
             `Purchase ticket #${ticketId} was recovered successfully.\n\n` +
@@ -1370,7 +1430,7 @@ module.exports = {
             }
 
             // Record rejection in audit logs.
-            await connection.execute(
+            const [auditResult] = await connection.execute(
                 `INSERT INTO audit_logs
                     (actor_id, action, target_type, target_id, details)
                  VALUES (?, ?, ?, ?, ?)`,
@@ -1392,7 +1452,27 @@ module.exports = {
                 ]
             );
 
+            const auditLogId = auditResult.insertId;
+
             await connection.commit();
+
+            await notifyExistingLog({
+                logId: auditLogId,
+                actorId: interaction.user.id,
+                action: "PURCHASE_REJECTED",
+                targetType: "purchase_ticket",
+                targetId: ticketId,
+                details: {
+                    buyerId: ticket.buyer_id,
+                    dealerId: ticket.dealer_id,
+                    productId: ticket.product_id,
+                    quantity,
+                    totalAmount: ticket.total_price,
+                    dealerReservationReleased: quantity,
+                    listingReservationReleased: quantity,
+                    paymentApiCallsMade: false
+                }
+            });
 
         } catch (error) {
             console.error("Purchase rejection error:", error);
