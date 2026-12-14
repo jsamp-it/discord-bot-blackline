@@ -44,20 +44,7 @@ for (const file of commandFiles) {
 
 client.once("clientReady", async () => {
         setDiscordClient(client);
-                log({
-            action: "LOGGER_DISCORD_TEST",
-            targetType: "system",
-            targetId: "northflank",
-            details: {
-                message: "BLACKLINE centralized Discord logging is operational.",
-                environment: "Northflank"
-            },
-            notify: true
-        }).then(logId => {
-            console.log(`[LOGGER] Discord test completed. Log ID: ${logId}`);
-        }).catch(error => {
-            console.error("[LOGGER] Discord test failed:", error);
-        });
+        
     console.log("--------------------------------");
     console.log("       BLACKLINE ONLINE");
     console.log("--------------------------------");
