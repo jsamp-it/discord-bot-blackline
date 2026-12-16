@@ -2,6 +2,12 @@ const db = require("./database/connection");
 const { updateGoldBarMarketMessage } = require("./utils/stockMarket");
 const { recoverGoldBarSales } = require("./utils/goldBarSales");
 
+
+const {
+    initializeGoldBarMarketBaseline,
+    updateGoldBarMarketPrice
+} = require("./utils/goldBarMarketEngine");
+
 const {
     log,
     setDiscordClient
@@ -42,6 +48,47 @@ for (const file of commandFiles) {
     client.commands.set(command.data.name, command);
 }
 
+let goldBarMarketTimerStarted = false;
+
+function scheduleGoldBarMarketUpdate() {
+    const minimumDelay = 5 * 60 * 1000;
+    const maximumDelay = 10 * 60 * 1000;
+
+    const delay = Math.floor(
+        Math.random() * (maximumDelay - minimumDelay + 1)
+    ) + minimumDelay;
+
+    console.log(
+        `Next Gold Bar market update in ${Math.round(delay / 60000)} minutes.`
+    );
+
+    setTimeout(async () => {
+        try {
+            const result = await updateGoldBarMarketPrice();
+
+            console.log("Gold Bar market cycle completed:", result);
+
+            await updateGoldBarMarketMessage(client);
+        } catch (error) {
+            console.error("Gold Bar market update failed:", error);
+        } finally {
+            scheduleGoldBarMarketUpdate();
+        }
+    }, delay);
+}
+
+function startGoldBarMarketTimer() {
+    if (goldBarMarketTimerStarted) {
+        return;
+    }
+
+    goldBarMarketTimerStarted = true;
+
+    console.log("Gold Bar automatic market timer started.");
+
+    scheduleGoldBarMarketUpdate();
+}
+
 client.once("clientReady", async () => {
     setDiscordClient(client);
 
@@ -53,10 +100,12 @@ client.once("clientReady", async () => {
     console.log("--------------------------------");
 
     try {
-        await updateGoldBarMarketMessage(client);
-    } catch (error) {
-        console.error("Gold Bar stock market initialization failed:", error);
-    }
+    await updateGoldBarMarketMessage(client);
+} catch (error) {
+    console.error("Gold Bar stock market initialization failed:", error);
+}
+
+startGoldBarMarketTimer();
 });
 
 client.on("interactionCreate", async interaction => {
@@ -344,6 +393,7 @@ async function recoverPurchaseTransactions() {
 
 recoverStockPurchases()
     .then(() => recoverPurchaseTransactions())
+    .then(() => initializeGoldBarMarketBaseline())
     .then(() => recoverGoldBarSales())
     .then(() => client.login(process.env.DISCORD_TOKEN))
     .catch(error => {

@@ -3,8 +3,123 @@ const {
     EmbedBuilder
 } = require("discord.js");
 
+const axios = require("axios");
+
 const db = require("../database/connection");
 const config = require("../config");
+
+async function generateGoldBarChart() {
+    const [candles] = await db.execute(
+        `SELECT
+            DATE_FORMAT(
+                candle_start,
+                '%Y-%m-%dT%H:%i:%sZ'
+            ) AS candle_time,
+            open_price,
+            high_price,
+            low_price,
+            close_price
+         FROM gold_bar_market_candles
+         WHERE candle_start >= UTC_TIMESTAMP() - INTERVAL 24 HOUR
+         ORDER BY candle_start ASC
+         LIMIT 48`
+    );
+
+    if (candles.length === 0) {
+        return null;
+    }
+
+    const chartData = candles.map(candle => ({
+        x: Date.parse(candle.candle_time),
+        o: Number(candle.open_price),
+        h: Number(candle.high_price),
+        l: Number(candle.low_price),
+        c: Number(candle.close_price)
+    }));
+
+    const chartConfig = {
+        type: "candlestick",
+        data: {
+            datasets: [{
+                label: "Gold Bar",
+                data: chartData,
+                color: {
+                    up: "#16a34a",
+                    down: "#dc2626",
+                    unchanged: "#9ca3af"
+                },
+                borderColor: {
+                    up: "#16a34a",
+                    down: "#dc2626",
+                    unchanged: "#9ca3af"
+                }
+            }]
+        },
+        options: {
+            responsive: false,
+            plugins: {
+                legend: {
+                    display: false
+                },
+                title: {
+                    display: true,
+                    text: "GOLD BAR - 24 HOUR PRICE HISTORY",
+                    color: "#f5f5f5",
+                    font: {
+                        size: 20,
+                        weight: "bold"
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    type: "time",
+                    time: {
+                        unit: "hour",
+                        displayFormats: {
+                            hour: "HH:mm"
+                        }
+                    },
+                    ticks: {
+                        color: "#d1d5db"
+                    },
+                    grid: {
+                        color: "#374151"
+                    }
+                },
+                y: {
+                    ticks: {
+                        color: "#d1d5db",
+                    },
+                    grid: {
+                        color: "#374151"
+                    }
+                }
+            }
+        }
+    };
+
+    const response = await axios.post(
+        "https://quickchart.io/chart",
+        {
+            chart: chartConfig,
+            width: 1000,
+            height: 500,
+            devicePixelRatio: 1,
+            format: "png",
+            version: "4"
+        },
+        {
+            responseType: "arraybuffer",
+            timeout: 20000,
+            headers: {
+                "Content-Type": "application/json"
+            }
+        }
+    );
+
+    return Buffer.from(response.data);
+}
 
 async function updateGoldBarMarketMessage(client) {
     const channelId = config.channels.stockMarket;
@@ -20,11 +135,16 @@ async function updateGoldBarMarketMessage(client) {
          LIMIT 1`
     );
 
-    if (products.length === 0 || products[0].current_market_price === null) {
+    if (
+        products.length === 0 ||
+        products[0].current_market_price === null
+    ) {
         throw new Error("Gold Bar market price is not configured.");
     }
 
     const price = Number(products[0].current_market_price);
+
+    const chartBuffer = await generateGoldBarChart();
 
     const embed = new EmbedBuilder()
         .setColor(0xD4AF37)
@@ -32,12 +152,27 @@ async function updateGoldBarMarketMessage(client) {
         .setDescription(
             "**GOLD BAR**\n\n" +
             `Current Market Price: **₱${price.toLocaleString("en-PH")}**\n\n` +
-            "Price changes are controlled by BLACKLINE administration."
+            (
+                chartBuffer
+                    ? "Showing the last 24 hours of market activity."
+                    : "Market chart history is building. Check back after the first market update."
+            )
         )
         .setFooter({
             text: "BLACKLINE • Official Market Price"
         })
         .setTimestamp();
+
+    if (chartBuffer) {
+        embed.setImage("attachment://gold-bar-market.png");
+    }
+
+    const files = chartBuffer
+        ? [{
+            attachment: chartBuffer,
+            name: "gold-bar-market.png"
+        }]
+        : [];
 
     const channel = await client.channels.fetch(channelId);
 
@@ -60,22 +195,28 @@ async function updateGoldBarMarketMessage(client) {
 
             await message.edit({
                 embeds: [embed],
-                content: null
+                content: null,
+                files,
+                attachments: []
             });
 
             console.log("Gold Bar stock market message updated.");
+
             return message;
         } catch (error) {
             if (error.code !== 10008) {
                 throw error;
             }
 
-            console.log("Previous stock market message not found. Creating a replacement.");
+            console.log(
+                "Previous stock market message not found. Creating a replacement."
+            );
         }
     }
 
     const message = await channel.send({
-        embeds: [embed]
+        embeds: [embed],
+        files
     });
 
     await db.execute(
@@ -94,5 +235,6 @@ async function updateGoldBarMarketMessage(client) {
 }
 
 module.exports = {
-    updateGoldBarMarketMessage
+    updateGoldBarMarketMessage,
+    generateGoldBarChart
 };

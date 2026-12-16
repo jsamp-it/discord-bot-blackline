@@ -3,6 +3,10 @@ const db = require("../database/connection");
 const config = require("../config");
 const { editUserCash } = require("./unbelievaboat");
 
+const {
+    recordGoldBarMarketEvent
+} = require("./goldBarMarketEngine");
+
 const GOLD_BAR_PRODUCT_ID = 6;
 const MAX_PAYMENT_AMOUNT = 2147483647;
 
@@ -303,23 +307,61 @@ async function sellGoldBar({ interaction, quantity, sellerType }) {
             );
         }
 
-        const [completed] = await db.execute(
-            `UPDATE gold_bar_sales
-             SET status = 'completed'
-             WHERE id = ?
-               AND status = 'payment_confirmed'`,
-            [saleId]
-        );
+                // Finalize the confirmed payout and record market activity atomically.
+        const completionConnection = await db.getConnection();
+
+        let completed = false;
+
+        try {
+            await completionConnection.beginTransaction();
+
+            const [completionResult] = await completionConnection.execute(
+                `UPDATE gold_bar_sales
+                 SET status = 'completed'
+                 WHERE id = ?
+                   AND status = 'payment_confirmed'`,
+                [saleId]
+            );
+
+            if (completionResult.affectedRows === 1) {
+                const [[sale]] = await completionConnection.execute(
+                    `SELECT product_id, quantity, unit_price, created_at
+                     FROM gold_bar_sales
+                     WHERE id = ?`,
+                    [saleId]
+                );
+
+                if (Number(sale.product_id) === GOLD_BAR_PRODUCT_ID) {
+                    await recordGoldBarMarketEvent(completionConnection, {
+                        sourceType: "sale",
+                        sourceId: saleId,
+                        marketSide: "sell",
+                        quantity: Number(sale.quantity),
+                        unitPrice: Number(sale.unit_price),
+                        sourceCreatedAt: sale.created_at
+                    });
+                }
+
+                completed = true;
+            }
+
+            await completionConnection.commit();
+        } catch (error) {
+            await completionConnection.rollback().catch(() => {});
+            throw error;
+        } finally {
+            completionConnection.release();
+        }
 
         return {
-            status: completed.affectedRows === 1
-                ? "completed"
-                : "payment_confirmed",
-            saleId,
-            quantity,
-            unitPrice,
-            totalAmount
-        };
+    status: completed
+        ? "completed"
+        : "payment_confirmed",
+    saleId,
+    quantity,
+    unitPrice,
+    totalAmount
+};
 
 
     } catch (error) {
@@ -327,14 +369,14 @@ async function sellGoldBar({ interaction, quantity, sellerType }) {
             await connection.rollback().catch(() => {});
         }
 
-        // Payment was already registered as attempted.
+                // Payment was already registered as attempted.
         if (saleId && paymentAttempted) {
             await db.execute(
                 `UPDATE gold_bar_sales
                  SET status = 'needs_review',
                      error_message = 'An error occurred after the payout attempt was registered. Manual reconciliation required.'
                  WHERE id = ?
-                   AND status IN ('processing', 'payment_confirmed')`,
+                   AND status = 'processing'`,
                 [saleId]
             ).catch(console.error);
 
@@ -362,17 +404,65 @@ async function sellGoldBar({ interaction, quantity, sellerType }) {
 }
 
 
+
 async function recoverGoldBarSales() {
-    // A confirmed payout can safely be finalized.
-    await db.execute(
-        `UPDATE gold_bar_sales
-         SET status = 'completed'
-         WHERE status = 'payment_confirmed'`
+    console.log("Recovering Gold Bar sales...");
+
+    // Recover confirmed payouts without retrying the external payment.
+    const [confirmedSales] = await db.execute(
+        `SELECT id, product_id, quantity, unit_price, created_at
+         FROM gold_bar_sales
+         WHERE status = 'payment_confirmed'
+         ORDER BY id ASC`
     );
+
+    let recoveredCount = 0;
+
+    for (const sale of confirmedSales) {
+        const connection = await db.getConnection();
+
+        try {
+            await connection.beginTransaction();
+
+            const [completionResult] = await connection.execute(
+                `UPDATE gold_bar_sales
+                 SET status = 'completed'
+                 WHERE id = ?
+                   AND status = 'payment_confirmed'`,
+                [sale.id]
+            );
+
+            if (completionResult.affectedRows === 1) {
+                if (Number(sale.product_id) === GOLD_BAR_PRODUCT_ID) {
+                    await recordGoldBarMarketEvent(connection, {
+                        sourceType: "sale",
+                        sourceId: sale.id,
+                        marketSide: "sell",
+                        quantity: Number(sale.quantity),
+                        unitPrice: Number(sale.unit_price),
+                        sourceCreatedAt: sale.created_at
+                    });
+                }
+
+                recoveredCount++;
+            }
+
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback().catch(() => {});
+
+            console.error(
+                `Gold Bar sale #${sale.id} recovery failed:`,
+                error
+            );
+        } finally {
+            connection.release();
+        }
+    }
 
     // Any recorded payment attempt is uncertain after a restart.
     // Never retry it or automatically restore its inventory.
-    await db.execute(
+    const [uncertain] = await db.execute(
         `UPDATE gold_bar_sales
          SET status = 'needs_review',
              error_message = 'BLACKLINE restarted during or after a payout attempt. Manual reconciliation required.'
@@ -380,7 +470,7 @@ async function recoverGoldBarSales() {
            AND payment_started_at IS NOT NULL`
     );
 
-    // No payment attempt was recorded: inventory can be restored.
+    // No payment attempt was recorded: safe to restore inventory.
     const [unattemptedSales] = await db.execute(
         `SELECT id
          FROM gold_bar_sales
@@ -401,7 +491,9 @@ async function recoverGoldBarSales() {
     }
 
     console.log(
-        `Gold Bar sales recovery checked ${unattemptedSales.length} unattempted sale(s).`
+        `Gold Bar sales recovery completed: ${recoveredCount} confirmed sale(s), ` +
+        `${uncertain.affectedRows} uncertain sale(s), ` +
+        `${unattemptedSales.length} unattempted sale(s).`
     );
 }
 

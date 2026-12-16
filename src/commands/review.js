@@ -19,14 +19,21 @@ const {
     editUserCash
 } = require("../utils/unbelievaboat");
 
+const {
+    recordGoldBarMarketEvent
+} = require("../utils/goldBarMarketEngine");
+
 function serializePaymentResponse(response) {
     return JSON.stringify(response ?? {});
 }
 
 
+
 async function markTransactionNeedsReview(
     ticketId,
-    message
+    message,
+    actorId,
+    transactionId
 ) {
     const [result] = await db.execute(
         `UPDATE transactions
@@ -39,10 +46,12 @@ async function markTransactionNeedsReview(
 
     if (result.affectedRows === 1) {
         log({
+            actorId,
             action: "PURCHASE_NEEDS_REVIEW",
             targetType: "purchase_ticket",
             targetId: ticketId,
             details: {
+                transactionId,
                 reason: String(message).slice(0, 900)
             },
             notify: true
@@ -54,6 +63,7 @@ async function markTransactionNeedsReview(
         });
     }
 }
+
 
 
 
@@ -338,7 +348,9 @@ async function approvePurchase(interaction, ticketId) {
 
         await markTransactionNeedsReview(
             ticketId,
-            `Buyer payment outcome uncertain: ${error.message}`
+            `Buyer payment outcome uncertain: ${error.message}`,
+            interaction.user.id,
+            transactionId
         ).catch(console.error);
 
         return interaction.editReply(
@@ -369,7 +381,9 @@ async function approvePurchase(interaction, ticketId) {
 
         await markTransactionNeedsReview(
             ticketId,
-            `Buyer was charged, but dealer payment could not be initialized: ${error.message}`
+            `Buyer was charged, but dealer payment could not be initialized: ${error.message}`,
+            interaction.user.id,
+            transactionId
         ).catch(console.error);
 
         return interaction.editReply(
@@ -410,7 +424,9 @@ async function approvePurchase(interaction, ticketId) {
 
         await markTransactionNeedsReview(
             ticketId,
-            `Buyer payment was recorded, but dealer payment outcome is uncertain: ${error.message}`
+            `Buyer payment was recorded, but dealer payment outcome is uncertain: ${error.message}`,
+            interaction.user.id,
+            transactionId
         ).catch(console.error);
 
         return interaction.editReply(
@@ -655,7 +671,19 @@ async function approvePurchase(interaction, ticketId) {
             ]
         );
 
-        auditLogId = auditResult.insertId;
+                auditLogId = auditResult.insertId;
+
+        // Record completed Gold Bar marketplace purchase.
+        if (Number(ticket.product_id) === 6) {
+            await recordGoldBarMarketEvent(connection, {
+                sourceType: "purchase",
+                sourceId: transactionId,
+                marketSide: "buy",
+                quantity,
+                unitPrice,
+                sourceCreatedAt: ticket.created_at
+            });
+        }
 
         await connection.commit();
 
@@ -668,7 +696,9 @@ async function approvePurchase(interaction, ticketId) {
 
         await markTransactionNeedsReview(
             ticketId,
-            `Both payment calls were completed, but inventory finalization failed: ${error.message}`
+            `Both payment calls were completed, but inventory finalization failed: ${error.message}`,
+            interaction.user.id,
+            transactionId
         ).catch(console.error);
 
         return interaction.editReply(
@@ -1036,7 +1066,19 @@ if (
             ]
         );
 
-        const auditLogId = auditResult.insertId;
+                const auditLogId = auditResult.insertId;
+
+        // Record recovered Gold Bar marketplace purchase.
+        if (Number(ticket.product_id) === 6) {
+            await recordGoldBarMarketEvent(connection, {
+                sourceType: "purchase",
+                sourceId: transaction.id,
+                marketSide: "buy",
+                quantity,
+                unitPrice,
+                sourceCreatedAt: ticket.created_at
+            });
+        }
 
         await connection.commit();
 
