@@ -1,6 +1,8 @@
-
 const {
-    EmbedBuilder
+    EmbedBuilder,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle
 } = require("discord.js");
 
 const axios = require("axios");
@@ -121,7 +123,16 @@ async function generateGoldBarChart() {
     return Buffer.from(response.data);
 }
 
-async function updateGoldBarMarketMessage(client) {
+async function updateGoldBarMarketMessage(client){
+
+    function createGoldBarMarketButton() {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId("goldbar:market")
+            .setLabel("Check Inventory & Sell")
+            .setStyle(ButtonStyle.Success)
+    );
+}
     const channelId = config.channels.stockMarket;
 
     if (!channelId) {
@@ -197,7 +208,8 @@ async function updateGoldBarMarketMessage(client) {
                 embeds: [embed],
                 content: null,
                 files,
-                attachments: []
+                attachments: [],
+                components: [createGoldBarMarketButton()]
             });
 
             console.log("Gold Bar stock market message updated.");
@@ -216,7 +228,8 @@ async function updateGoldBarMarketMessage(client) {
 
     const message = await channel.send({
         embeds: [embed],
-        files
+        files,
+        components: [createGoldBarMarketButton()]
     });
 
     await db.execute(

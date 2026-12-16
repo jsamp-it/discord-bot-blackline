@@ -95,6 +95,117 @@ async function processGoldBarSale(interaction, sellerType, quantity) {
     }
 }
 
+async function showGoldBarSellPanel(interaction) {
+    const sellerType = getSellerType(interaction);
+
+    if (!sellerType) {
+        return interaction.reply({
+            content: "You need the Citizen or Dealer role to sell Gold Bars.",
+            ephemeral: true
+        });
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+        const userId = interaction.user.id;
+        let totalQuantity = 0;
+        let reservedQuantity = 0;
+        let availableQuantity = 0;
+
+        if (sellerType === "dealer") {
+            const [rows] = await db.execute(
+                `SELECT quantity, reserved_quantity
+                 FROM dealer_inventory
+                 WHERE dealer_id = ? AND product_id = 6
+                 LIMIT 1`,
+                [userId]
+            );
+
+            if (rows.length > 0) {
+                totalQuantity = Number(rows[0].quantity);
+                reservedQuantity = Number(rows[0].reserved_quantity);
+                availableQuantity = Math.max(
+                    0,
+                    totalQuantity - reservedQuantity
+                );
+            }
+        } else {
+            const [rows] = await db.execute(
+                `SELECT quantity
+                 FROM customer_inventory
+                 WHERE customer_id = ? AND product_id = 6
+                 LIMIT 1`,
+                [userId]
+            );
+
+            if (rows.length > 0) {
+                totalQuantity = Number(rows[0].quantity);
+                availableQuantity = totalQuantity;
+            }
+        }
+
+        const [products] = await db.execute(
+            `SELECT current_market_price
+             FROM products
+             WHERE id = 6 AND name = 'Gold Bar'
+             LIMIT 1`
+        );
+
+        if (
+            products.length === 0 ||
+            products[0].current_market_price === null
+        ) {
+            return interaction.editReply(
+                "The Gold Bar market price is currently unavailable. Please try again later."
+            );
+        }
+
+        const marketPrice = Number(products[0].current_market_price);
+
+        const embed = new EmbedBuilder()
+            .setColor(0xD4AF37)
+            .setTitle("GOLD BAR SELLING")
+            .setDescription(
+                `**Current Market Price:** ₱${marketPrice.toLocaleString("en-PH")}\n\n` +
+                `**Your Gold Bar Inventory**\n` +
+                `Total owned: **${totalQuantity.toLocaleString()}**\n` +
+                (
+                    sellerType === "dealer"
+                        ? `Reserved: **${reservedQuantity.toLocaleString()}**\n`
+                        : ""
+                ) +
+                `Available to sell: **${availableQuantity.toLocaleString()}**`
+            )
+            .setFooter({
+                text: "BLACKLINE • Gold Bar Market"
+            })
+            .setTimestamp();
+
+        if (availableQuantity === 0) {
+            return interaction.editReply({
+                content: "You currently have no available Gold Bars to sell.",
+                embeds: [embed]
+            });
+        }
+
+        return interaction.editReply({
+            embeds: [embed],
+            components: createGoldBarButtons(
+                sellerType,
+                availableQuantity
+            )
+        });
+
+    } catch (error) {
+        console.error("Gold Bar inventory panel error:", error);
+
+        return interaction.editReply(
+            "Unable to retrieve your Gold Bar inventory. Please try again later."
+        );
+    }
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("inventory")
@@ -271,6 +382,10 @@ module.exports = {
 
     async handleButton(interaction) {
         const [, action, sellerType] = interaction.customId.split(":");
+
+        if (action === "market") {
+            return showGoldBarSellPanel(interaction);
+        }
 
         if (!["dealer", "customer"].includes(sellerType)) {
             return interaction.reply({
