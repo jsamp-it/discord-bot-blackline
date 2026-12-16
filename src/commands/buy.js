@@ -191,7 +191,8 @@ const botMember = await interaction.guild.members.fetch(botId);
                             PermissionFlagsBits.SendMessages,
                             PermissionFlagsBits.ReadMessageHistory,
                             PermissionFlagsBits.AttachFiles,
-                            PermissionFlagsBits.EmbedLinks
+                            PermissionFlagsBits.EmbedLinks,
+                            PermissionFlagsBits.UseApplicationCommands
                         ]
                     },
                     {
@@ -201,7 +202,8 @@ const botMember = await interaction.guild.members.fetch(botId);
                             PermissionFlagsBits.SendMessages,
                             PermissionFlagsBits.ReadMessageHistory,
                             PermissionFlagsBits.AttachFiles,
-                            PermissionFlagsBits.EmbedLinks
+                            PermissionFlagsBits.EmbedLinks,
+                            PermissionFlagsBits.UseApplicationCommands
                         ]
                     },
                     {
@@ -211,7 +213,8 @@ const botMember = await interaction.guild.members.fetch(botId);
                             PermissionFlagsBits.SendMessages,
                             PermissionFlagsBits.ReadMessageHistory,
                             PermissionFlagsBits.AttachFiles,
-                            PermissionFlagsBits.EmbedLinks
+                            PermissionFlagsBits.EmbedLinks,
+                            PermissionFlagsBits.UseApplicationCommands
                         ]
                     },
 
@@ -222,7 +225,8 @@ const botMember = await interaction.guild.members.fetch(botId);
         PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.ReadMessageHistory,
         PermissionFlagsBits.AttachFiles,
-        PermissionFlagsBits.EmbedLinks
+        PermissionFlagsBits.EmbedLinks,
+        PermissionFlagsBits.UseApplicationCommands
     ]
 },
                     {

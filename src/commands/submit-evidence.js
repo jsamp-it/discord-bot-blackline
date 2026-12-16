@@ -10,6 +10,10 @@ const {
 const db = require("../database/connection");
 const config = require("../config");
 
+const {
+    isModerator
+} = require("../utils/permissions");
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("submit-evidence")
@@ -24,7 +28,7 @@ module.exports = {
     async execute(interaction) {
         const attachment = interaction.options.getAttachment("screenshot");
         const channelId = interaction.channelId;
-        const dealerId = interaction.user.id;
+        const submitterId = interaction.user.id;
 
         await interaction.deferReply({ ephemeral: true });
 
@@ -67,27 +71,31 @@ module.exports = {
 
             const ticket = tickets[0];
 
-            if (ticket.dealer_id !== dealerId) {
-                throw new Error(
-                    "Only the dealer assigned to this ticket can submit evidence."
-                );
-            }
+                const isBuyer = ticket.buyer_id === submitterId;
+                const isAssignedDealer = ticket.dealer_id === submitterId;
+                const isStaff = isModerator(interaction.member);
 
-            if (ticket.status !== "open") {
-                throw new Error(
-                    `Evidence cannot be submitted because this ticket is currently ${ticket.status}.`
-                );
-            }
+                if (!isBuyer && !isAssignedDealer && !isStaff) {
+                    throw new Error(
+                        "Only the buyer, assigned dealer, or a moderator can submit evidence for this ticket."
+                    );
+                }
+
+                if (ticket.status !== "open") {
+                                throw new Error(
+                                    `Evidence cannot be submitted because this ticket is currently ${ticket.status}.`
+                                );
+                            }
 
             await connection.execute(
                 `INSERT INTO transaction_evidence
                  (ticket_id, submitted_by, discord_attachment_id, attachment_url)
                  VALUES (?, ?, ?, ?)`,
                 [
-                    ticket.id,
-                    dealerId,
-                    attachment.id,
-                    attachment.url
+    ticket.id,
+    submitterId,
+    attachment.id,
+    attachment.url
                 ]
             );
 
@@ -218,12 +226,12 @@ module.exports = {
             console.error("Evidence submission error:", error);
 
             return interaction.editReply({
-                content: error.message.startsWith("This command") ||
-                    error.message.startsWith("Only the dealer") ||
-                    error.message.startsWith("Evidence cannot")
-                    ? error.message
-                    : "An error occurred while submitting evidence. Please contact a moderator if the problem continues."
-            });
+    content: error.message.startsWith("This command") ||
+        error.message.startsWith("Only the buyer") ||
+        error.message.startsWith("Evidence cannot")
+        ? error.message
+        : "An error occurred while submitting evidence. Please contact a moderator if the problem continues."
+});
 
         } finally {
             if (connection) {
