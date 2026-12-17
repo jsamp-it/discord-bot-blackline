@@ -12,7 +12,8 @@ const config = require("../config");
 const { isModerator } = require("../utils/permissions");
 const {
     log,
-    notifyExistingLog
+    notifyExistingLog,
+    notifyTransactionResult
 } = require("../utils/logger");
 const {
     getUserBalance,
@@ -93,6 +94,13 @@ async function approvePurchase(interaction, ticketId) {
         }
 
         ticket = tickets[0];
+
+        const [productRows] = await connection.execute(
+    `SELECT name FROM products WHERE id = ?`,
+    [ticket.product_id]
+);
+
+ticket.product_name = productRows[0]?.name ?? `Product #${ticket.product_id}`;
 
         if (ticket.status !== "awaiting_review") {
             await connection.rollback();
@@ -506,7 +514,8 @@ async function approvePurchase(interaction, ticketId) {
         }
 
         const listing = listingRows[0];
-        const quantity = Number(ticket.quantity);
+        const quantity = Number(finalTicket.quantity);
+        const unitPrice = Number(finalTicket.unit_price);
 
         if (
             listing.status !== "active" ||
@@ -701,6 +710,22 @@ async function approvePurchase(interaction, ticketId) {
             transactionId
         ).catch(console.error);
 
+
+await notifyTransactionResult({
+    status: "NEEDS_REVIEW",
+    ticketId,
+    transactionId,
+    buyerId: ticket.buyer_id,
+    dealerId: ticket.dealer_id,
+    productName: ticket.product_name ?? `Product #${ticket.product_id}`,
+    quantity: Number(ticket.quantity),
+    totalAmount,
+    moderatorId: interaction.user.id,
+    paymentStatus: "Both payment calls completed",
+    note: `Inventory finalization failed: ${error.message}. Do not retry payments. Use /review recover after verifying the saved payment records.`
+});
+
+
         return interaction.editReply(
             "Both payment calls were completed, but inventory finalization failed. This transaction is NEEDS REVIEW. Do not retry either payment."
         );
@@ -727,16 +752,32 @@ async function approvePurchase(interaction, ticketId) {
         }
     });
 
+        await notifyTransactionResult({
+        status: "APPROVED",
+        ticketId,
+        transactionId,
+        buyerId: ticket.buyer_id,
+        dealerId: ticket.dealer_id,
+        productName: ticket.product_name ?? `Product #${ticket.product_id}`,
+        quantity,
+        totalAmount,
+        moderatorId: interaction.user.id,
+        paymentStatus: "Buyer charged and dealer credited"
+    });
+
     // Stage 8: Close the ticket and disable the review buttons.
     try {
         if (interaction.message) {
-            await interaction.message.edit({
-                components: []
-            });
+            await interaction.message.edit({ components: [] });
         }
     } catch (error) {
         console.error("Unable to disable review buttons:", error);
     }
+
+    let ticketClosed = false;
+    let buyerLocked = false;
+    let dealerLocked = false;
+    let channelRenamed = false;
 
     try {
         const ticketChannel = await interaction.guild.channels.fetch(
@@ -744,38 +785,67 @@ async function approvePurchase(interaction, ticketId) {
         );
 
         if (ticketChannel) {
-            await ticketChannel.permissionOverwrites.edit(
-                ticket.buyer_id,
-                { SendMessages: false }
-            );
+            // Notify both parties before locking the channel.
+            try {
+                await ticketChannel.send(
+                    "This BLACKLINE purchase has been approved and completed. This ticket is now closed."
+                );
+            } catch (error) {
+                console.error("Approval ticket notification failed:", error);
+            }
 
-            await ticketChannel.permissionOverwrites.edit(
-                ticket.dealer_id,
-                { SendMessages: false }
-            );
+            // Lock the buyer independently.
+            try {
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.buyer_id,
+                    { SendMessages: false }
+                );
+                buyerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock buyer in approved ticket:", error);
+            }
 
-            await ticketChannel.send(
-                "This BLACKLINE purchase has been approved and completed. This ticket is now closed."
-            );
+            // Lock the dealer independently.
+            try {
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.dealer_id,
+                    { SendMessages: false }
+                );
+                dealerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock dealer in approved ticket:", error);
+            }
 
-            await ticketChannel.setName(
-                `closed-${ticketChannel.name}`.slice(0, 100)
-            );
+            // Rename the channel independently.
+            try {
+                if (!ticketChannel.name.startsWith("closed-")) {
+                    await ticketChannel.setName(
+                        `closed-${ticketChannel.name}`.slice(0, 100)
+                    );
+                }
+
+                channelRenamed = true;
+            } catch (error) {
+                console.error("Unable to rename approved ticket:", error);
+            }
+
+            ticketClosed = buyerLocked && dealerLocked && channelRenamed;
         }
-
     } catch (error) {
-        console.error("Ticket closure error:", error);
+        console.error("Unable to fetch approved ticket channel:", error);
     }
 
-    return interaction.editReply(
-        `Purchase ticket #${ticketId} was successfully approved.\n\n` +
-        `Buyer charged: **${totalAmount.toLocaleString()}**\n` +
-        `Dealer credited: **${totalAmount.toLocaleString()}**\n` +
-        `Inventory transferred: **${ticket.quantity} unit(s)**\n\n` +
-        "Transaction completed and recorded in BLACKLINE."
-    );
-}
 
+
+    return interaction.editReply(
+    `Purchase ticket #${ticketId} was successfully approved.\n\n` +
+    `Buyer charged: **${totalAmount.toLocaleString()}**\n` +
+    `Dealer credited: **${totalAmount.toLocaleString()}**\n` +
+    `Inventory transferred: **${ticket.quantity} unit(s)**\n` +
+    `Ticket closed: **${ticketClosed ? "Yes" : "No"}**\n\n` +
+    "Transaction completed and recorded in BLACKLINE."
+);
+}
 
 async function recoverPurchase(interaction, ticketId) {
     let connection;
@@ -798,6 +868,13 @@ async function recoverPurchase(interaction, ticketId) {
         }
 
         const ticket = tickets[0];
+
+        const [productRows] = await connection.execute(
+    `SELECT name FROM products WHERE id = ?`,
+    [ticket.product_id]
+);
+
+ticket.product_name = productRows[0]?.name ?? `Product #${ticket.product_id}`;
 
         if (ticket.status !== "awaiting_review") {
             throw new Error(
@@ -1099,12 +1176,95 @@ if (
             }
         });
 
+
+        await notifyTransactionResult({
+            status: "RECOVERED",
+            ticketId,
+            transactionId: transaction.id,
+            buyerId: ticket.buyer_id,
+            dealerId: ticket.dealer_id,
+            productName: ticket.product_name,
+            quantity,
+            totalAmount,
+            moderatorId: interaction.user.id,
+            paymentStatus: "Previously completed payments verified",
+            note: "Inventory transferred through recovery. No additional UnbelievaBoat payments were made."
+        });
+
+
+        let ticketClosed = false;
+        let buyerLocked = false;
+        let dealerLocked = false;
+        let channelRenamed = false;
+
+        let ticketChannel = null;
+
+        // Fetch the ticket channel and notify participants.
+        try {
+            ticketChannel = await interaction.guild.channels.fetch(
+                ticket.discord_channel_id
+            );
+
+            if (!ticketChannel) {
+                throw new Error("Ticket channel not found.");
+            }
+
+            await ticketChannel.send(
+                "This BLACKLINE purchase has been successfully recovered. " +
+                "Inventory has been transferred and the existing payments were verified. " +
+                "No additional payments were made. This ticket is now closed."
+            );
+        } catch (error) {
+            console.error("Recovery ticket notification error:", error);
+        }
+
+        if (ticketChannel) {
+            // Lock the buyer independently.
+            try {
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.buyer_id,
+                    { SendMessages: false }
+                );
+                buyerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock recovery ticket buyer:", error);
+            }
+
+            // Lock the dealer independently.
+            try {
+                await ticketChannel.permissionOverwrites.edit(
+                    ticket.dealer_id,
+                    { SendMessages: false }
+                );
+                dealerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock recovery ticket dealer:", error);
+            }
+
+            // Rename independently.
+            try {
+                if (!ticketChannel.name.startsWith("closed-")) {
+                    await ticketChannel.setName(
+                        `closed-${ticketChannel.name}`.slice(0, 100)
+                    );
+                }
+                channelRenamed = true;
+            } catch (error) {
+                console.error("Unable to rename recovered ticket:", error);
+            }
+        }
+
+        ticketClosed = buyerLocked && dealerLocked && channelRenamed;
+
+
+
         return interaction.editReply(
-            `Purchase ticket #${ticketId} was recovered successfully.\n\n` +
-            `Inventory transferred: **${quantity} unit(s)**\n` +
-            `Existing payment records verified: **Yes**\n` +
-            `Additional UnbelievaBoat payments: **None**`
-        );
+    `Purchase ticket #${ticketId} was recovered successfully.\n\n` +
+    `Inventory transferred: **${quantity} unit(s)**\n` +
+    `Existing payment records verified: **Yes**\n` +
+    `Additional UnbelievaBoat payments: **None**\n` +
+    `Ticket closed: **${ticketClosed ? "Yes" : "No"}**`
+);
 
     } catch (error) {
         console.error("Purchase recovery error:", error);
@@ -1300,6 +1460,13 @@ module.exports = {
             }
 
             ticket = tickets[0];
+
+            const [productRows] = await connection.execute(
+    `SELECT name FROM products WHERE id = ?`,
+    [ticket.product_id]
+);
+
+ticket.product_name = productRows[0]?.name ?? `Product #${ticket.product_id}`;
 
             if (ticket.status !== "awaiting_review") {
                 throw new Error(
@@ -1516,6 +1683,21 @@ module.exports = {
                 }
             });
 
+
+            await notifyTransactionResult({
+                status: "REJECTED",
+                ticketId,
+                buyerId: ticket.buyer_id,
+                dealerId: ticket.dealer_id,
+                productName: ticket.product_name,
+                quantity,
+                totalAmount: ticket.total_price,
+                moderatorId: interaction.user.id,
+                paymentStatus: "No payments made",
+                note: "Dealer and marketplace listing reservations were released."
+            });
+
+
         } catch (error) {
             console.error("Purchase rejection error:", error);
 
@@ -1547,45 +1729,89 @@ module.exports = {
 
         // Notify the buyer and dealer, then close their ticket.
         let notificationSent = false;
+        let ticketClosed = false;
+        let buyerLocked = false;
+        let dealerLocked = false;
+        let channelRenamed = false;
 
+        let ticketChannel = null;
+
+        // Fetch the rejected ticket channel.
         try {
-            const ticketChannel = await interaction.guild.channels.fetch(
+            ticketChannel = await interaction.guild.channels.fetch(
                 ticket.discord_channel_id
             );
+        } catch (error) {
+            console.error("Unable to fetch rejected ticket channel:", error);
+        }
 
-            if (ticketChannel) {
+        if (ticketChannel) {
+            // Notify before locking the channel.
+            try {
                 await ticketChannel.send(
                     "This BLACKLINE purchase has been rejected by the moderators. " +
-                    "The transaction will not be completed. Please review the moderator's decision " +
-                    "or contact the moderators if you have questions. This ticket will now be closed."
+                    "The transaction will not be completed. Please contact the moderators if you have questions. " +
+                    "This ticket is now closed."
                 );
-
                 notificationSent = true;
+            } catch (error) {
+                console.error("Rejection ticket notification failed:", error);
+            }
 
+            // Lock the buyer independently.
+            try {
                 await ticketChannel.permissionOverwrites.edit(
                     ticket.buyer_id,
                     { SendMessages: false }
                 );
+                buyerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock buyer in rejected ticket:", error);
+            }
 
+            // Lock the dealer independently.
+            try {
                 await ticketChannel.permissionOverwrites.edit(
                     ticket.dealer_id,
                     { SendMessages: false }
                 );
+                dealerLocked = true;
+            } catch (error) {
+                console.error("Unable to lock dealer in rejected ticket:", error);
+            }
 
-                await ticketChannel.setName(
-                    `closed-${ticketChannel.name}`.slice(0, 100)
-                );
+            // Rename independently.
+            try {
+                if (!ticketChannel.name.startsWith("closed-")) {
+                    await ticketChannel.setName(
+                        `closed-${ticketChannel.name}`.slice(0, 100)
+                    );
+                }
+                channelRenamed = true;
+            } catch (error) {
+                console.error("Unable to rename rejected ticket:", error);
+            }
+        }
+
+        ticketClosed = buyerLocked && dealerLocked && channelRenamed;
+
+        // Disable the moderator review buttons.
+        try {
+            if (interaction.message) {
+                await interaction.message.edit({ components: [] });
             }
         } catch (error) {
-            console.error("Ticket rejection notification/closure error:", error);
+            console.error("Unable to disable rejection buttons:", error);
         }
+
 
         return interaction.editReply(
             `Purchase ticket #${ticketId} was rejected successfully.\n\n` +
             `Dealer inventory reservation released: **${ticket.quantity} unit(s)**\n` +
             `Marketplace listing reservation released: **${ticket.quantity} unit(s)**\n` +
             `UnbelievaBoat payments: **None**\n` +
-            `Ticket notification sent: **${notificationSent ? "Yes" : "No"}**`
+            `Ticket notification sent: **${notificationSent ? "Yes" : "No"}**\n` +
+            `Ticket closed: **${ticketClosed ? "Yes" : "No"}**`
         );
 
     }

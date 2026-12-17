@@ -71,6 +71,123 @@ async function notifyExistingLog({
     }
 }
 
+
+async function notifyTransactionResult({
+    status,
+    ticketId,
+    transactionId = null,
+    buyerId,
+    dealerId,
+    productName,
+    quantity,
+    totalAmount,
+    moderatorId = null,
+    paymentStatus = "Not applicable",
+    note = null
+}) {
+    if (!discordClient) {
+        console.error("[LOGGER] Discord client is not available.");
+        return false;
+    }
+
+    const colors = {
+        APPROVED: 0x2ECC71,
+        REJECTED: 0xE74C3C,
+        RECOVERED: 0x3498DB,
+        NEEDS_REVIEW: 0xF39C12
+    };
+
+    const titles = {
+        APPROVED: "PURCHASE APPROVED",
+        REJECTED: "PURCHASE REJECTED",
+        RECOVERED: "PURCHASE RECOVERED",
+        NEEDS_REVIEW: "PURCHASE NEEDS REVIEW"
+    };
+
+    try {
+        const channel = await discordClient.channels.fetch(
+            config.channels.reviews
+        );
+
+        if (!channel || !channel.isTextBased()) {
+            throw new Error("Configured reviews channel is unavailable.");
+        }
+
+        const embed = {
+            color: colors[status] ?? 0x2B2D31,
+            title: `BLACKLINE — ${titles[status] ?? status}`,
+            fields: [
+                {
+                    name: "Ticket",
+                    value: `#${ticketId}`,
+                    inline: true
+                },
+                {
+                    name: "Transaction",
+                    value: transactionId ? String(transactionId) : "N/A",
+                    inline: true
+                },
+                {
+                    name: "Buyer",
+                    value: `<@${buyerId}>`,
+                    inline: true
+                },
+                {
+                    name: "Dealer",
+                    value: `<@${dealerId}>`,
+                    inline: true
+                },
+                {
+                    name: "Product",
+                    value: String(productName ?? "Unknown"),
+                    inline: true
+                },
+                {
+                    name: "Quantity",
+                    value: String(quantity),
+                    inline: true
+                },
+                {
+                    name: "Total",
+                    value: Number(totalAmount).toLocaleString(),
+                    inline: true
+                },
+                {
+                    name: "Handled By",
+                    value: moderatorId ? `<@${moderatorId}>` : "System",
+                    inline: true
+                },
+                {
+                    name: "Payment Status",
+                    value: String(paymentStatus),
+                    inline: true
+                }
+            ],
+            timestamp: new Date().toISOString(),
+            footer: {
+                text: "BLACKLINE Transaction Records"
+            }
+        };
+
+        if (note) {
+            embed.fields.push({
+                name: "Additional Information",
+                value: String(note).slice(0, 1000)
+            });
+        }
+
+        await channel.send({ embeds: [embed] });
+        return true;
+
+    } catch (error) {
+        console.error(
+            `[LOGGER] Transaction notification failed for ticket #${ticketId}:`,
+            error
+        );
+        return false;
+    }
+}
+
 async function log({
     actorId = null,
     action,
@@ -135,5 +252,6 @@ function formatDetails(details) {
 module.exports = {
     log,
     notifyExistingLog,
+    notifyTransactionResult,
     setDiscordClient
 };
