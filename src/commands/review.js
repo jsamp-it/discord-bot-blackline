@@ -747,7 +747,7 @@ await notifyTransactionResult({
             buyerId: ticket.buyer_id,
             dealerId: ticket.dealer_id,
             productId: ticket.product_id,
-            quantity,
+            quantity: Number(ticket.quantity),
             totalAmount
         }
     });
@@ -759,7 +759,7 @@ await notifyTransactionResult({
         buyerId: ticket.buyer_id,
         dealerId: ticket.dealer_id,
         productName: ticket.product_name ?? `Product #${ticket.product_id}`,
-        quantity,
+        quantity: Number(ticket.quantity),
         totalAmount,
         moderatorId: interaction.user.id,
         paymentStatus: "Buyer charged and dealer credited"
